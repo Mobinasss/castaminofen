@@ -6,9 +6,9 @@ import { AdminRolesGuard } from '../common/guards/admin-roles.guard';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator';
 import { AllowGrantedSettingsAccess } from '../common/decorators/allow-granted-settings-access.decorator';
 import { AdminService } from './admin.service';
-import { UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto } from './admin.dto';
+import { UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto, UpdateSocialFeatureDto, UpdateNetworkResilienceDto } from './admin.dto';
 
-@ApiExtraModels(UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto)
+@ApiExtraModels(UpdateEpisodeModerationDto, UpdateFeaturedDto, UpdatePodcastAccountDto, UpdatePodcastModerationDto, UpdateReportDto, UpdateSettingDto, UpdateUserStatusDto, ModerateSocialContentDto, UpdateSectionHeadingAccessDto, UpdateSocialFeatureDto, UpdateNetworkResilienceDto)
 @ApiTags('Platform administration') @ApiBearerAuth() @UseGuards(AccessTokenGuard, AdminRolesGuard) @Controller('admin')
 @RequireAdminRoles('SUPER_ADMIN', 'PLATFORM_ADMIN', 'MODERATOR')
 export class AdminController {
@@ -33,6 +33,10 @@ export class AdminController {
   @Get('audit-logs') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') audit(@Query('page',new DefaultValuePipe(1),ParseIntPipe) page:number) { return this.admin.auditLogs(page); }
   @Get('settings') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') @AllowGrantedSettingsAccess() settings(@Req() r:AuthenticatedRequest) { return this.admin.settings(r.auth.userId); }
   @Patch('settings') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') @AllowGrantedSettingsAccess() updateSetting(@Req() r:AuthenticatedRequest,@Body() b:UpdateSettingDto) { return this.admin.updateSetting(r.auth.userId,b.key,b.value); }
+  @Get('social/features') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') socialFeatures() { return this.admin.socialFeatures(); }
+  @Patch('social/features') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') updateSocialFeature(@Req() r:AuthenticatedRequest,@Body() b:UpdateSocialFeatureDto) { return this.admin.updateSocialFeature(r.auth.userId,b); }
+  @Get('network-resilience') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') networkResilience() { return this.admin.networkResilience(); }
+  @Patch('network-resilience') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') updateNetworkResilience(@Req() r:AuthenticatedRequest,@Body() b:UpdateNetworkResilienceDto) { return this.admin.updateNetworkResilience(r.auth.userId,b.mode,b.reason); }
   @Get('section-heading/access') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') sectionHeadingAccess() { return this.admin.sectionHeadingAccess(); }
   @Patch('section-heading/access') @RequireAdminRoles('SUPER_ADMIN','PLATFORM_ADMIN') updateSectionHeadingAccess(@Req() r:AuthenticatedRequest,@Body() b:UpdateSectionHeadingAccessDto) { return this.admin.updateSectionHeadingAccess(r.auth.userId, Array.isArray(b.userIds) ? b.userIds : []); }
 }

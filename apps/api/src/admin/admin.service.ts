@@ -3,10 +3,15 @@ import { argon2id, hash } from 'argon2';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { validateTypographySettings } from '../catalog/typography-settings';
+import { SocialFeatureService } from '../social/social-feature.service';
+import type { SocialFeatureKey } from '../social/social-feature.service';
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(SocialFeatureService) private readonly socialFeaturesService: SocialFeatureService
+  ) {}
   async getAdminIdentity(userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, status: 'ACTIVE', deletedAt: null },
@@ -293,6 +298,76 @@ export class AdminService {
     const isAdmin = roles.has('SUPER_ADMIN');
     return this.prisma.platformSetting.findMany({ where: isAdmin ? {} : { key: 'ui.sectionHeading' }, orderBy: { key: 'asc' } });
   }
+  async socialFeatures() {
+    return this.socialFeaturesService.allStatus();
+  }
+  async networkResilience() {
+    const setting = await this.prisma.platformSetting.findUnique({ where: { key: 'network.resilience.mode' } });
+    const mode = setting?.value === 'RESILIENT' || setting?.value === 'ISOLATED' ? setting.value : 'NORMAL';
+    return { mode, updatedAt: setting?.updatedAt?.toISOString() ?? null, updatedBy: setting?.updatedBy ?? null };
+  }
+  async updateNetworkResilience(actorId: string, mode: 'NORMAL' | 'RESILIENT' | 'ISOLATED', reason?: string) {
+    const current = await this.networkResilience();
+    await this.prisma.platformSetting.upsert({
+      where: { key: 'network.resilience.mode' },
+      create: { key: 'network.resilience.mode', value: mode as never, updatedBy: actorId },
+      update: { value: mode as never, updatedBy: actorId }
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'admin.network_resilience_updated',
+        targetType: 'platform_setting',
+        targetId: 'network.resilience.mode',
+        metadata: { previous: current.mode, current: mode, reason: reason?.trim() || null }
+      }
+    });
+    return this.networkResilience();
+  }
+  async updateSocialFeature(actorId: string, input: { key: string; enabled: boolean; reason?: string; unavailable?: unknown; confirm?: boolean }) {
+    const master = input.key === 'social.interactions.enabled';
+    const match = master ? null : /^social\.([a-z_]+)\.enabled$/.exec(input.key);
+    if (!master && (!match?.[1] || !Object.prototype.hasOwnProperty.call(await this.socialFeatureKeys(), match[1]))) {
+      throw new BadRequestException('Unsupported social feature key');
+    }
+    if (!input.enabled && !master && !input.confirm) {
+      throw new BadRequestException('Confirm is required when disabling a social feature');
+    }
+    const key = master ? 'social.interactions.enabled' : input.key;
+    const current = await this.prisma.platformSetting.findUnique({ where: { key }, select: { value: true } });
+    const previous = typeof current?.value === 'boolean' ? current.value : true;
+    if (previous === input.enabled && master) {
+      // Master switch has no separate state change; unavailable settings may still be updated below.
+    }
+    await this.prisma.platformSetting.upsert({
+      where: { key },
+      create: { key, value: input.enabled as never, updatedBy: actorId },
+      update: { value: input.enabled as never, updatedBy: actorId }
+    });
+    if (!master && input.unavailable && typeof input.unavailable === 'object') {
+      const unavailableKey = input.key.replace(/\.enabled$/, '.unavailable');
+      await this.prisma.platformSetting.upsert({
+        where: { key: unavailableKey },
+        create: { key: unavailableKey, value: input.unavailable as never, updatedBy: actorId },
+        update: { value: input.unavailable as never, updatedBy: actorId }
+      });
+    }
+    await this.prisma.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'admin.social_feature_updated',
+        targetType: 'platform_setting',
+        targetId: key,
+        metadata: { previous, current: input.enabled, reason: input.reason?.trim() || null }
+      }
+    });
+    this.socialFeaturesService.invalidate();
+    return this.socialFeaturesService.allStatus();
+  }
+  private async socialFeatureKeys(): Promise<Record<string, boolean>> {
+    const all = await this.socialFeaturesService.allStatus();
+    return Object.fromEntries(all.features.map((item) => [item.key, true]));
+  }
   async sectionHeadingAccess() {
     const [grant, users] = await Promise.all([
       this.prisma.platformSetting.findUnique({ where: { key: 'ui.sectionHeadingAccess' }, select: { value: true } }),
@@ -317,7 +392,7 @@ export class AdminService {
       const grant = await this.prisma.platformSetting.findUnique({ where: { key: 'ui.sectionHeadingAccess' }, select: { value: true } });
       const allowedUserIds = Array.isArray(grant?.value) ? grant.value.filter((id): id is string => typeof id === 'string') : [];
       if (!['ui.sectionHeading', 'ui.pageSections'].includes(key) || !allowedUserIds.includes(actorId)) throw new ForbiddenException('You cannot update this platform setting');
-    } else if (roles.has('PLATFORM_ADMIN') && !roles.has('SUPER_ADMIN') && !['ui.sectionHeading', 'ui.pageSections', 'ui.typography'].includes(key)) {
+    } else if (roles.has('PLATFORM_ADMIN') && !roles.has('SUPER_ADMIN') && !['ui.sectionHeading', 'ui.pageSections', 'ui.typography'].includes(key) && !key.startsWith('social.') && key !== 'network.resilience.mode') {
       throw new ForbiddenException('Platform administrators can only update appearance settings');
     }
     if (key === 'ui.typography') value = validateTypographySettings(value);

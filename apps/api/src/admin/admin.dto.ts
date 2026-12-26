@@ -6,9 +6,22 @@ export class UpdateReportDto { @IsIn(['REVIEWING', 'RESOLVED', 'DISMISSED']) sta
 export class UpdateFeaturedDto { @IsBoolean() featured!: boolean; }
 export class UpdateSettingDto { @IsString() @MaxLength(120) key!: string; @Allow() value!: unknown; }
 
+export class UpdateSocialFeatureDto {
+  @IsString() @MaxLength(120) key!: string;
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
+  @IsOptional() @Allow() unavailable?: unknown;
+  @IsOptional() @IsBoolean() confirm?: boolean;
+}
+
 export class ModerateSocialContentDto { @IsIn(['HIDE', 'RESTORE']) action!: 'HIDE' | 'RESTORE'; @IsOptional() @IsString() @MaxLength(1000) reason?: string; }
 
 export class UpdateSectionHeadingAccessDto { @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) userIds!: string[]; }
+
+export class UpdateNetworkResilienceDto {
+  @IsIn(['NORMAL', 'RESILIENT', 'ISOLATED']) mode!: 'NORMAL' | 'RESILIENT' | 'ISOLATED';
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
+}
 
 export class UpdatePodcastAccountDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) displayName?: string;

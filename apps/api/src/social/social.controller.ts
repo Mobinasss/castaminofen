@@ -7,6 +7,8 @@ import { SocialService } from './social.service';
 import { CreateAvatarUploadDto, ConfirmAvatarUploadDto, UpdateInterestsDto, CreateCommentDto, CreateDiscussionDto, CreateDiscussionReplyDto, CreateReportDto, UpdateCommentDto, UpdatePrivacyDto, CreateSocialPostDto, UpdateSocialPostDto, CreateSocialPostCommentDto, SetEpisodeReactionDto, RepostSocialPostDto, SetPostCommentReactionDto } from './social.dto';
 import { AvatarStorageService } from './avatar-storage.service';
 import { Throttle } from '@nestjs/throttler';
+import { RequireSocialFeature } from '../common/decorators/require-social-feature.decorator';
+import { SocialFeatureService } from './social-feature.service';
 
 @ApiExtraModels(CreateAvatarUploadDto, ConfirmAvatarUploadDto, UpdateInterestsDto, CreateCommentDto, CreateDiscussionDto, CreateDiscussionReplyDto, CreateReportDto, UpdateCommentDto, UpdatePrivacyDto, CreateSocialPostDto, UpdateSocialPostDto, CreateSocialPostCommentDto, SetEpisodeReactionDto, RepostSocialPostDto, SetPostCommentReactionDto)
 @ApiTags('Social') @ApiBearerAuth() @UseGuards(AccessTokenGuard) @Controller('social')
@@ -26,8 +28,8 @@ export class SocialController {
   @Patch('me/privacy') privacy(@Req() r: AuthenticatedRequest, @Body() b: UpdatePrivacyDto) { return this.social.updatePrivacy(r.auth.userId, b); }
   @Get('users/:userId/relationship') relationship(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.relationshipStatus(r.auth.userId, id); }
   @Get('users/:userId/follow-status') followStatus(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.followStatus(r.auth.userId, id); }
-  @Post('users/:userId/follow') follow(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.follow(r.auth.userId, id); }
-  @Delete('users/:userId/follow') unfollow(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.unfollow(r.auth.userId, id); }
+  @RequireSocialFeature('follow') @Post('users/:userId/follow') follow(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.follow(r.auth.userId, id); }
+  @RequireSocialFeature('follow') @Delete('users/:userId/follow') unfollow(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.unfollow(r.auth.userId, id); }
   @Get('users/:userId/followers') followers(@Req() r: AuthenticatedRequest, @Param('userId') id: string, @Query('cursor') c?: string) { return this.social.followList(r.auth.userId, id, 'followers', c); }
   @Get('users/:userId/following') following(@Req() r: AuthenticatedRequest, @Param('userId') id: string, @Query('cursor') c?: string) { return this.social.followList(r.auth.userId, id, 'following', c); }
   @Post('users/:userId/block') block(@Req() r: AuthenticatedRequest, @Param('userId') id: string) { return this.social.block(r.auth.userId, id); }
@@ -47,33 +49,40 @@ export class SocialController {
   @Get('posts/:postId') postDetail(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.visiblePostForController(r.auth.userId, id); }
   @Patch('posts/:postId') @Throttle({ default: { limit: 10, ttl: 60000 } }) updatePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string, @Body() b: UpdateSocialPostDto) { return this.social.updatePost(r.auth.userId, id, b.body); }
   @Delete('posts/:postId') @Throttle({ default: { limit: 10, ttl: 60000 } }) deletePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.deletePost(r.auth.userId, id); }
-  @Post('posts/:postId/like') @Throttle({ default: { limit: 30, ttl: 60000 } }) likePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.togglePostLike(r.auth.userId, id, true); }
+  @RequireSocialFeature('likes') @Post('posts/:postId/like') @Throttle({ default: { limit: 30, ttl: 60000 } }) likePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.togglePostLike(r.auth.userId, id, true); }
   @Delete('posts/:postId/like') unlikePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.togglePostLike(r.auth.userId, id, false); }
-  @Post('posts/:postId/repost') @Throttle({ default: { limit: 8, ttl: 60000 } }) repost(@Req() r: AuthenticatedRequest, @Param('postId') id: string, @Body() b: RepostSocialPostDto) { return this.social.togglePostRepost(r.auth.userId, id, true, b.comment); }
-  @Post('posts/:postId/save') @Throttle({ default: { limit: 30, ttl: 60000 } }) savePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.savePost(r.auth.userId, id, true); }
+  @RequireSocialFeature('sharing') @Post('posts/:postId/repost') @Throttle({ default: { limit: 8, ttl: 60000 } }) repost(@Req() r: AuthenticatedRequest, @Param('postId') id: string, @Body() b: RepostSocialPostDto) { return this.social.togglePostRepost(r.auth.userId, id, true, b.comment); }
+  @RequireSocialFeature('bookmarks') @Post('posts/:postId/save') @Throttle({ default: { limit: 30, ttl: 60000 } }) savePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.savePost(r.auth.userId, id, true); }
   @Delete('posts/:postId/save') unsavePost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.savePost(r.auth.userId, id, false); }
   @Delete('posts/:postId/repost') unrepost(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.togglePostRepost(r.auth.userId, id, false); }
   @Get('posts/:postId/comments') postComments(@Req() r: AuthenticatedRequest, @Param('postId') id: string) { return this.social.listPostComments(r.auth.userId, id); }
   @Patch('post-comments/:commentId') @Throttle({ default: { limit: 10, ttl: 60000 } }) updatePostComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string, @Body() b: UpdateCommentDto) { return this.social.updatePostComment(r.auth.userId, id, b.body); }
   @Delete('post-comments/:commentId') @Throttle({ default: { limit: 10, ttl: 60000 } }) deletePostComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string) { return this.social.deletePostComment(r.auth.userId, id); }
-  @Post('post-comments/:commentId/reaction') @Throttle({ default: { limit: 20, ttl: 60000 } }) reactPostComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string, @Body() b: SetPostCommentReactionDto) { return this.social.reactToPostComment(r.auth.userId, id, b.reaction); }
+  @RequireSocialFeature('reactions') @Post('post-comments/:commentId/reaction') @Throttle({ default: { limit: 20, ttl: 60000 } }) reactPostComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string, @Body() b: SetPostCommentReactionDto) { return this.social.reactToPostComment(r.auth.userId, id, b.reaction); }
   @Delete('post-comments/:commentId/reaction') clearPostCommentReaction(@Req() r: AuthenticatedRequest, @Param('commentId') id: string) { return this.social.reactToPostComment(r.auth.userId, id, null); }
-  @Post('posts/:postId/comments') @Throttle({ default: { limit: 10, ttl: 60000 } }) createPostComment(@Req() r: AuthenticatedRequest, @Param('postId') id: string, @Body() b: CreateSocialPostCommentDto) { return this.social.createPostComment(r.auth.userId, id, b.body, b.parentId); }
+  @RequireSocialFeature('comments') @Post('posts/:postId/comments') @Throttle({ default: { limit: 10, ttl: 60000 } }) createPostComment(@Req() r: AuthenticatedRequest, @Param('postId') id: string, @Body() b: CreateSocialPostCommentDto) { return this.social.createPostComment(r.auth.userId, id, b.body, b.parentId); }
   @Get('users/:userId/posts') profilePosts(@Req() r: AuthenticatedRequest, @Param('userId') id: string, @Query('cursor') c?: string) { return this.social.profilePosts(r.auth.userId, id, c); }
   @Get('notifications') notifications(@Req() r: AuthenticatedRequest, @Query('unread') unread?: string) { return this.social.notifications(r.auth.userId, unread === 'true'); }
   @Patch('notifications/:id/read') readNotification(@Req() r: AuthenticatedRequest, @Param('id') id: string) { return this.social.markNotificationRead(r.auth.userId, id); }
-  @Post('reports') @Throttle({ default: { limit: 5, ttl: 60000 } }) report(@Req() r: AuthenticatedRequest, @Body() b: CreateReportDto) { return this.social.report(r.auth.userId, b); }
+  @RequireSocialFeature('reports') @Post('reports') @Throttle({ default: { limit: 5, ttl: 60000 } }) report(@Req() r: AuthenticatedRequest, @Body() b: CreateReportDto) { return this.social.report(r.auth.userId, b); }
   @Get('episodes/:episodeId/reaction') myEpisodeReaction(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string) { return this.social.episodeReactionSummary(id, r.auth.userId); }
-  @Post('episodes/:episodeId/reaction') @Throttle({ default: { limit: 20, ttl: 60000 } }) setEpisodeReaction(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: SetEpisodeReactionDto) { return this.social.setEpisodeReaction(r.auth.userId, id, b.reaction); }
+  @RequireSocialFeature('reactions') @Post('episodes/:episodeId/reaction') @Throttle({ default: { limit: 20, ttl: 60000 } }) setEpisodeReaction(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: SetEpisodeReactionDto) { return this.social.setEpisodeReaction(r.auth.userId, id, b.reaction); }
   @Delete('episodes/:episodeId/reaction') @Throttle({ default: { limit: 20, ttl: 60000 } }) clearEpisodeReaction(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string) { return this.social.clearEpisodeReaction(r.auth.userId, id); }
-  @Post('episodes/:episodeId/comments') @Throttle({ default: { limit: 8, ttl: 60000 } }) createComment(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: CreateCommentDto) { return this.social.createComment(r.auth.userId, id, b); }
+  @RequireSocialFeature('comments') @Post('episodes/:episodeId/comments') @Throttle({ default: { limit: 8, ttl: 60000 } }) createComment(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: CreateCommentDto) { return this.social.createComment(r.auth.userId, id, b); }
   @Patch('comments/:commentId') updateComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string, @Body() b: UpdateCommentDto) { return this.social.updateComment(r.auth.userId, id, b.body); }
   @Delete('comments/:commentId') deleteComment(@Req() r: AuthenticatedRequest, @Param('commentId') id: string) { return this.social.deleteComment(r.auth.userId, id); }
   @Post('comments/:commentId/like') like(@Req() r: AuthenticatedRequest, @Param('commentId') id: string) { return this.social.likeComment(r.auth.userId, id, true); }
   @Delete('comments/:commentId/like') unlike(@Req() r: AuthenticatedRequest, @Param('commentId') id: string) { return this.social.likeComment(r.auth.userId, id, false); }
-  @Post('episodes/:episodeId/discussions') @Throttle({ default: { limit: 5, ttl: 60000 } }) createDiscussion(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: CreateDiscussionDto) { return this.social.createDiscussion(r.auth.userId, id, b); }
+  @RequireSocialFeature('group_discussions') @Post('episodes/:episodeId/discussions') @Throttle({ default: { limit: 5, ttl: 60000 } }) createDiscussion(@Req() r: AuthenticatedRequest, @Param('episodeId') id: string, @Body() b: CreateDiscussionDto) { return this.social.createDiscussion(r.auth.userId, id, b); }
   @Get('discussions/:discussionId') discussionDetail(@Param('discussionId') id: string) { return this.social.discussionDetail(id); }
-  @Post('discussions/:discussionId/replies') @Throttle({ default: { limit: 10, ttl: 60000 } }) reply(@Req() r: AuthenticatedRequest, @Param('discussionId') id: string, @Body() b: CreateDiscussionReplyDto) { return this.social.replyDiscussion(r.auth.userId, id, b); }
+  @RequireSocialFeature('discussion_replies') @Post('discussions/:discussionId/replies') @Throttle({ default: { limit: 10, ttl: 60000 } }) reply(@Req() r: AuthenticatedRequest, @Param('discussionId') id: string, @Body() b: CreateDiscussionReplyDto) { return this.social.replyDiscussion(r.auth.userId, id, b); }
+}
+
+@ApiTags('Social feature configuration')
+@Controller('social/features')
+export class PublicSocialFeaturesController {
+  constructor(@Inject(SocialFeatureService) private readonly features: SocialFeatureService) {}
+  @Get() status() { return this.features.publicStatus(); }
 }
 
 @ApiTags('Public profiles') @Controller('profiles')

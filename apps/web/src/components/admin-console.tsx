@@ -13,7 +13,8 @@ import { TypographySettingsPanel } from '@/components/typography-settings-panel'
 import { defaultTypographySettings, normalizeTypographySettings, type TypographySettings } from '@/lib/typography';
 
 type Locale = 'fa' | 'en';
-type Section = 'overview' | 'discovery' | 'users' | 'podcastAccounts' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
+type Section = 'overview' | 'discovery' | 'users' | 'podcastAccounts' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance' | 'social';
+type SocialFeatureStatus = { key: string; settingKey: string; enabled: boolean; dependencies: string[]; titleFa: string; titleEn: string; unavailable: { titleFa: string; titleEn: string; descriptionFa: string; descriptionEn: string; show: boolean }; updatedAt: string | null; updatedBy: string | null };
 type NavigationSettings = { guestMobile: string[]; memberMobile: string[]; memberDesktop: string[] };
 type ComponentSettings = { globalPlayer: boolean; notifications: boolean; footer: boolean; globalSearch: boolean };
 type DiscoveryHeroSettings = { enabled: boolean; slideCount: number; intervalMs: number; selectedPodcastSlug: string };
@@ -76,6 +77,7 @@ export function AdminConsole({ locale }: { locale: Locale }) {
   const [appearanceUserSearch, setAppearanceUserSearch] = useState('');
   const [navigationSaving, setNavigationSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [socialFeatures, setSocialFeatures] = useState<{ master: { enabled: boolean; updatedAt: string | null; updatedBy: string | null }; features: SocialFeatureStatus[] }>({ master: { enabled: true, updatedAt: null, updatedBy: null }, features: [] });
 
   useEffect(() => {
     if (!ready) return;
@@ -127,6 +129,9 @@ export function AdminConsole({ locale }: { locale: Locale }) {
       if (section === 'audit') {
         const result = await authenticatedRequest<{ items: Record<string, unknown>[]; page: number; pageSize: number; total: number }>(`/admin/audit-logs?page=${page}`);
         setAudit(result.items); setPageInfo({ page: result.page, pageSize: result.pageSize, total: result.total });
+      }
+      if (section === 'social') {
+        setSocialFeatures(await authenticatedRequest<typeof socialFeatures>('/admin/social/features'));
       }
       if (section === 'navigation') {
         const [settings, podcastOptions] = await Promise.all([
@@ -203,6 +208,47 @@ export function AdminConsole({ locale }: { locale: Locale }) {
     try { await operation(); await load(); }
     catch (cause: unknown) { setError(cause instanceof Error ? cause.message : (t('theActionFailed'))); }
     finally { setBusy(''); }
+  }
+
+  async function saveSocialFeature(feature: SocialFeatureStatus, enabled: boolean, unavailable?: SocialFeatureStatus['unavailable']) {
+    if (!enabled) {
+      const confirmed = window.confirm(fa
+        ? `غیرفعال‌سازی «${feature.titleFa}» تأیید شود؟`
+        : `Disable "${feature.titleEn}"?`);
+      if (!confirmed) return;
+    }
+    setBusy(feature.settingKey);
+    setError('');
+    try {
+      const result = await authenticatedRequest<{ master: typeof socialFeatures.master; features: SocialFeatureStatus[] }>('/admin/social/features', {
+        method: 'PATCH',
+        body: JSON.stringify({ key: feature.settingKey, enabled, confirm: true, unavailable: unavailable ?? feature.unavailable })
+      });
+      setSocialFeatures(result);
+      setNotice(fa ? 'تنظیمات قابلیت اجتماعی ذخیره شد.' : 'Social feature settings saved.');
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : (fa ? 'ذخیره تنظیمات انجام نشد.' : 'Could not save settings.'));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function saveSocialMaster(enabled: boolean) {
+    if (!enabled && !window.confirm(fa ? 'غیرفعال‌سازی همه تعاملات اجتماعی تأیید شود؟' : 'Disable all social interactions?')) return;
+    setBusy('social.master');
+    setError('');
+    try {
+      const result = await authenticatedRequest<typeof socialFeatures>('/admin/social/features', {
+        method: 'PATCH',
+        body: JSON.stringify({ key: 'social.interactions.enabled', enabled, confirm: true })
+      });
+      setSocialFeatures(result);
+      setNotice(fa ? 'کلید اصلی تعاملات اجتماعی ذخیره شد.' : 'Social master switch saved.');
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : (fa ? 'ذخیره تنظیمات انجام نشد.' : 'Could not save settings.'));
+    } finally {
+      setBusy('');
+    }
   }
 
   function toggleNavigationItem(group: keyof NavigationSettings, id: string) {
@@ -284,7 +330,7 @@ export function AdminConsole({ locale }: { locale: Locale }) {
   const elevated = identity?.roles.some((role) => role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN') ?? false;
   const navigation = useMemo(() => {
     const all: [Section, string][] = [
-      ['overview', 'nav_overview'], ['discovery', 'nav_discovery'], ['users', 'nav_users'], ['podcastAccounts', 'nav_podcast_accounts'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
+      ['overview', 'nav_overview'], ['social', fa ? 'مدیریت تعاملات اجتماعی' : 'Social interactions'], ['discovery', 'nav_discovery'], ['users', 'nav_users'], ['podcastAccounts', 'nav_podcast_accounts'], ['podcasts', 'nav_podcasts'], ['episodes', 'nav_episodes'], ['reports', 'nav_reports'], ['audit', 'nav_audit'], ['navigation', 'nav_navigation'], ['appearance', 'nav_appearance'], ['account', 'nav_account']
     ];
     if (!elevated && identity?.canManageAppearance) return all.filter(([key]) => ['appearance', 'account'].includes(key));
     return all.filter(([key]) => (elevated || !['overview', 'discovery', 'users', 'podcastAccounts', 'audit', 'navigation', 'appearance'].includes(key)) && (key !== 'navigation' || identity?.roles.includes('SUPER_ADMIN')) && (key !== 'appearance' || identity?.canManageAppearance));
@@ -317,6 +363,29 @@ export function AdminConsole({ locale }: { locale: Locale }) {
 
     {section === 'reports' && <section className="admin-panel"><label className="admin-filter-label">{t('reportStatus')}<select className="admin-search" value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}><option value="">{t('allStatuses')}</option><option value="PENDING">PENDING</option><option value="REVIEWING">REVIEWING</option><option value="RESOLVED">RESOLVED</option><option value="DISMISSED">DISMISSED</option></select></label><div className="admin-panel-title"><div><span className="admin-kicker">TRUST & SAFETY</span><h2>{t('moderationQueue')}</h2></div><ShieldAlert size={19}/></div>{reports.map((item) => <div className="admin-report" key={item.id}><div><b>{item.targetType} · {item.reason}</b><small>{item.reporter.profile?.displayName || item.reporter.email} · {new Date(item.createdAt).toLocaleString(fa ? 'fa-IR' : 'en-US')}</small>{item.details && <p>{item.details}</p>}{item.conversationContext ? <details className="admin-conversation-context"><summary>{t('reviewReportedConversation')}</summary><small>{item.conversationContext.participants.map(p=>p.displayName).join(' · ')}</small>{item.conversationContext.messages.map(message=><p key={message.id}><b>{item.conversationContext?.participants.find(p=>p.id===message.senderId)?.displayName??(t('user'))}:</b> {message.body}<small> · {new Date(message.createdAt).toLocaleString(fa?'fa-IR':'en-US')}</small></p>)}</details> : null}<small>{t('target')}: {item.targetId}</small></div><div className="admin-actions">{(item.targetType==='POST'||item.targetType==='POST_COMMENT')&&<button type="button" disabled={!!busy} onClick={()=>void action('moderate:'+item.id,()=>authenticatedRequest(`/admin/social/${item.targetType==='POST'?'posts':'comments'}/${item.targetId}`,{method:'PATCH',body:JSON.stringify({action:'HIDE',reason:'Removed after moderation review'})}))}>{t('hideContent')}</button>}<select aria-label="Report status" value={item.status} disabled={!!busy} onChange={(event) => void action(item.id, () => authenticatedRequest('/admin/reports/' + item.id, { method: 'PATCH', body: JSON.stringify({ status: event.target.value, resolutionNote: 'Reviewed in admin console' }) }))}><option value="PENDING">PENDING</option><option value="REVIEWING">REVIEWING</option><option value="RESOLVED">RESOLVED</option><option value="DISMISSED">DISMISSED</option></select></div></div>)}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
 
+    {section === 'social' && <section className="admin-panel">
+      <div className="admin-panel-title"><div><span className="admin-kicker">SOCIAL INTERACTIONS</span><h2>{fa ? 'مدیریت قابلیت‌های اجتماعی' : 'Social interaction controls'}</h2></div></div>
+      {notice ? <p className="admin-empty">{notice}</p> : null}
+      <div className="admin-navigation-group">
+        <label><input type="checkbox" checked={socialFeatures.master.enabled} disabled={busy === 'social.master'} onChange={(event) => void saveSocialMaster(event.target.checked)} /><b>{fa ? 'کلید اصلی تعاملات اجتماعی' : 'Master social interactions switch'}</b></label>
+        <p className="admin-empty">{socialFeatures.master.updatedAt ? `${fa ? 'آخرین تغییر' : 'Last change'}: ${socialFeatures.master.updatedAt}` : (fa ? 'تنظیمات از پیش‌فرض استفاده می‌کند' : 'Using default setting')}</p>
+      </div>
+      <div className="admin-navigation-options">
+        {socialFeatures.features.map((feature) => <div className="admin-navigation-group" key={feature.key}>
+          <label><input type="checkbox" checked={feature.enabled} disabled={busy === feature.settingKey || !socialFeatures.master.enabled} onChange={(event) => void saveSocialFeature(feature, event.target.checked)} /><span><b>{fa ? feature.titleFa : feature.titleEn}</b><small>{feature.settingKey}</small></span></label>
+          {feature.dependencies.length ? <p className="admin-empty">{fa ? 'وابستگی‌ها: ' : 'Dependencies: '}{feature.dependencies.join(', ')}</p> : null}
+          <p className="admin-empty">{feature.updatedAt ? `${fa ? 'آخرین تغییر' : 'Last change'}: ${feature.updatedAt}` : (fa ? 'پیش‌فرض فعال' : 'Enabled by default')}</p>
+          <div className="discovery-admin-fields">
+            <label>{fa ? 'عنوان فارسی پیام غیرفعال' : 'Persian unavailable title'}<input type="text" value={feature.unavailable.titleFa} onChange={(event) => setSocialFeatures((current) => ({ ...current, features: current.features.map((item) => item.key === feature.key ? { ...item, unavailable: { ...item.unavailable, titleFa: event.target.value } } : item) }))}/></label>
+            <label>{fa ? 'متن فارسی پیام غیرفعال' : 'Persian unavailable text'}<input type="text" value={feature.unavailable.descriptionFa} onChange={(event) => setSocialFeatures((current) => ({ ...current, features: current.features.map((item) => item.key === feature.key ? { ...item, unavailable: { ...item.unavailable, descriptionFa: event.target.value } } : item) }))}/></label>
+            <label>{fa ? 'عنوان انگلیسی پیام' : 'English unavailable title'}<input type="text" value={feature.unavailable.titleEn} onChange={(event) => setSocialFeatures((current) => ({ ...current, features: current.features.map((item) => item.key === feature.key ? { ...item, unavailable: { ...item.unavailable, titleEn: event.target.value } } : item) }))}/></label>
+            <label>{fa ? 'متن انگلیسی پیام' : 'English unavailable text'}<input type="text" value={feature.unavailable.descriptionEn} onChange={(event) => setSocialFeatures((current) => ({ ...current, features: current.features.map((item) => item.key === feature.key ? { ...item, unavailable: { ...item.unavailable, descriptionEn: event.target.value } } : item) }))}/></label>
+          </div>
+          <label><input type="checkbox" checked={feature.unavailable.show} onChange={(event) => setSocialFeatures((current) => ({ ...current, features: current.features.map((item) => item.key === feature.key ? { ...item, unavailable: { ...item.unavailable, show: event.target.checked } } : item) }))}/>{fa ? 'نمایش پیام غیرفعال بودن' : 'Show unavailable message'}</label>
+          <button type="button" className="listener-action" disabled={busy === feature.settingKey} onClick={() => void saveSocialFeature(feature, feature.enabled, feature.unavailable)}>{fa ? 'ذخیره متن و وضعیت' : 'Save status and message'}</button>
+        </div>)}
+      </div>
+    </section>}
     {section === 'audit' && <section className="admin-panel"><div className="admin-panel-title"><div><span className="admin-kicker">ACCOUNTABILITY</span><h2>{t('administratorActivity')}</h2></div><Activity size={19}/></div>{audit.map((item, index) => <div className="admin-row" key={String(item.id || index)}><span><b>{String(item.action || '')}</b><small>{String(item.targetType || '')} · {String(item.targetId || '')}</small></span><small>{String(item.createdAt || '')}</small></div>)}<Pagination page={pageInfo.page} pageSize={pageInfo.pageSize} total={pageInfo.total} onPage={setPage} labelPrev={t('previous')} labelNext={t('next')} /></section>}
 
     {section === 'navigation' && <section className="admin-panel">

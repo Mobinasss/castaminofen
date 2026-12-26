@@ -17,7 +17,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const details = Array.isArray(rawMessage) ? rawMessage : undefined;
     const message = status >= 500 ? 'An unexpected server error occurred' :
       typeof rawMessage === 'string' ? rawMessage : details ? 'Request validation failed' : 'Request failed';
-    const code = HttpStatus[status] ?? 'ERROR';
+    const structuredCode = typeof raw === 'object' && raw !== null && 'code' in raw ? String((raw as { code?: unknown }).code) : null;
+    const code = structuredCode ?? (HttpStatus[status] ?? 'ERROR');
+    const structuredFeature = typeof raw === 'object' && raw !== null && 'feature' in raw ? (raw as { feature?: unknown }).feature : undefined;
 
     if (status >= 400 && status < 500 && process.env.NODE_ENV !== 'production') {
       this.logger.warn(
@@ -36,7 +38,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
 		);
 	}
     response.status(status).json({
-      error: { code, message, ...(details ? { details } : {}) },
+      error: { code, message, ...(details ? { details } : {}), ...(structuredFeature ? { feature: structuredFeature } : {}) },
       meta: { requestId: request.requestId ?? null, timestamp: new Date().toISOString() }
     });
   }

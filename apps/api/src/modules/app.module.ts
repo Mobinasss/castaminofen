@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { DatabaseModule } from '../database/database.module';
 import { HealthModule } from '../health/health.module';
@@ -16,10 +15,14 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { DiscoveryModule } from '../discovery/discovery.module';
 import { RedisThrottlerStorage } from '../common/security/redis-throttler.storage';
 import { RedisThrottlerStorageModule } from '../common/security/redis-throttler-storage.module';
+import { APP_GUARD } from '@nestjs/core';
+import { SocialFeatureModule } from '../social/social-feature.module';
+import { SocialFeatureGuard } from '../common/guards/social-feature.guard';
 
 @Module({
   imports: [
     DatabaseModule,
+    SocialFeatureModule,
     RedisThrottlerStorageModule,
     ThrottlerModule.forRootAsync({
       imports: [RedisThrottlerStorageModule],
@@ -42,6 +45,9 @@ import { RedisThrottlerStorageModule } from '../common/security/redis-throttler-
     DiscoveryModule,
     AdminModule
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }]
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: SocialFeatureGuard }
+  ]
 })
 export class AppModule {}
