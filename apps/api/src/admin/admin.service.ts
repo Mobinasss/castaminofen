@@ -4,7 +4,6 @@ import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { validateTypographySettings } from '../catalog/typography-settings';
 import { SocialFeatureService } from '../social/social-feature.service';
-import type { SocialFeatureKey } from '../social/social-feature.service';
 
 @Injectable()
 export class AdminService {

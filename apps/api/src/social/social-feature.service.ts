@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { Inject } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 
 export type SocialFeatureKey =
@@ -72,7 +73,7 @@ const FEATURE_TITLES: Record<SocialFeatureKey, [string, string]> = {
 export class SocialFeatureService {
   private cache = new Map<string, { value: unknown; expiresAt: number }>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   private settingKey(key: SocialFeatureKey | 'master'): string {
     return key === 'master' ? 'social.interactions.enabled' : `social.${key}.enabled`;
