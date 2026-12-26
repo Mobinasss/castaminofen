@@ -1,0 +1,1479 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum RoleScope {
+  GLOBAL
+  ORGANIZATION
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum PodcastStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ContentVisibility {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+}
+
+enum EpisodeStatus {
+  DRAFT
+  PUBLISHED
+  SCHEDULED
+  ARCHIVED
+  PROCESSING
+  FAILED
+}
+
+enum FeedSyncStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum DiscoverySourceType {
+  APPLE_PODCASTS
+  PODCAST_INDEX
+  SEED_RSS
+  MANUAL
+  SHENOTO
+  DOTCAST
+}
+
+enum DiscoveryRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum DiscoverySourceRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum DiscoveredPodcastStatus {
+  DISCOVERED
+  VALIDATING
+  CLASSIFYING
+  REVIEW
+  APPROVED
+  IMPORTED
+  REJECTED
+  DUPLICATE
+  FAILED
+}
+
+enum PersianLanguageClassification {
+  DEFINITE_PERSIAN
+  LIKELY_PERSIAN
+  UNCERTAIN
+  LIKELY_NON_PERSIAN
+  NON_PERSIAN
+}
+
+enum DiscoveryDecisionType {
+  APPROVED
+  REJECTED
+  RECLASSIFIED
+  DUPLICATE_RESOLVED
+  MERGED
+  MARKED_SEPARATE
+}
+
+enum PlaylistVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum DirectMessagePrivacy {
+  EVERYONE
+  FOLLOWING
+  FOLLOWERS
+  NOBODY
+}
+
+enum DirectChatRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum SocialPostVisibility {
+  PUBLIC
+  FOLLOWERS
+}
+
+enum SocialPostActivityType {
+  POST
+  EPISODE_SHARE
+  PODCAST_SHARE
+  PLAYLIST_SHARE
+  LISTENING_ACTIVITY
+}
+
+enum SocialNotificationType {
+  POST_LIKE
+  POST_COMMENT
+  POST_REPOST
+  POST_MENTION
+  COMMENT_MENTION
+  NEW_FOLLOWER
+  COMMENT_REPLY
+  COMMENT_LIKE
+  DISCUSSION_REPLY
+  FOLLOWED_CREATOR_NEW_EPISODE
+  DIRECT_MESSAGE
+  GROUP_POST
+  GROUP_ACTIVITY
+  GROUP_INVITE
+}
+
+enum ModerationStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportTargetType {
+  POST
+  POST_COMMENT
+  USER
+  COMMENT
+  DISCUSSION
+  DISCUSSION_REPLY
+  CONVERSATION
+  GROUP
+  GROUP_POST
+  GROUP_COMMENT
+}
+
+model User {
+  id                         String                      @id @default(cuid())
+  email                      String                      @unique @db.VarChar(320)
+  emailNormalized            String                      @unique @db.VarChar(320)
+  passwordHash               String                      @db.VarChar(255)
+  status                     UserStatus                  @default(ACTIVE)
+  emailVerifiedAt            DateTime?                   @db.Timestamptz(3)
+  lastLoginAt                DateTime?                   @db.Timestamptz(3)
+  passwordChangedAt          DateTime?                   @db.Timestamptz(3)
+  createdAt                  DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                    @updatedAt @db.Timestamptz(3)
+  deletedAt                  DateTime?                   @db.Timestamptz(3)
+  profile                    UserProfile?
+  sessions                   AccountSession[]
+  globalRoles                UserRole[]
+  memberships                CreatorMembership[]
+  ownedOrganizations         CreatorOrganization[]       @relation("OrganizationOwner")
+  invitationsCreated         CreatorInvitation[]         @relation("InvitationCreator")
+  emailVerificationTokens    EmailVerificationToken[]
+  passwordResetTokens        PasswordResetToken[]
+  auditLogs                  AuditLog[]                  @relation("AuditActor")
+  discoveryDecisions         DiscoveryDecision[]         @relation("DiscoveryDecisionActor")
+  podcastsCreated            Podcast[]                   @relation("PodcastCreator")
+  podcastSubscriptions       PodcastSubscription[]
+  episodeFavorites           EpisodeFavorite[]
+  episodeReactions           EpisodeReaction[]
+  listeningProgress          ListeningProgress[]
+  listeningHistory           ListeningHistory[]
+  playlists                  Playlist[]
+  recentlyViewed             RecentlyViewedPodcast[]
+  categoryInterests          UserCategoryInterest[]
+  followers                  UserFollow[]                @relation("FollowFollowing")
+  following                  UserFollow[]                @relation("FollowFollower")
+  blocksInitiated            UserBlock[]                 @relation("Blocker")
+  blocksReceived             UserBlock[]                 @relation("Blocked")
+  episodeComments            EpisodeComment[]            @relation("CommentAuthor")
+  commentLikes               EpisodeCommentLike[]
+  discussions                EpisodeDiscussion[]         @relation("DiscussionAuthor")
+  discussionReplies          DiscussionReply[]           @relation("DiscussionReplyAuthor")
+  socialNotifications        SocialNotification[]        @relation("NotificationRecipient")
+  notificationsSent          SocialNotification[]        @relation("NotificationActor")
+  moderationReports          ModerationReport[]          @relation("ReportReporter")
+  moderationActions          ModerationReport[]          @relation("ReportModerator")
+  avatarUploads              AvatarUpload[]
+  socialPosts                SocialPost[]                @relation("SocialPostAuthor")
+  socialPostLikes            SocialPostLike[]
+  socialPostReposts          SocialPostRepost[]
+  socialPostComments         SocialPostComment[]         @relation("SocialPostCommentAuthor")
+  socialPostSaves            SocialPostSave[]
+  socialPostCommentReactions SocialPostCommentReaction[]
+  socialPostMentionsReceived SocialPostMention[]         @relation("SocialMentionRecipient")
+  socialPostMentionsSent     SocialPostMention[]         @relation("SocialMentionActor")
+  conversationsLow           DirectConversation[]        @relation("ConversationLowUser")
+  conversationsHigh          DirectConversation[]        @relation("ConversationHighUser")
+  directConversationMembers  DirectConversationMember[]
+  directMessagesSent         DirectMessage[]             @relation("DirectMessageSender")
+  chatRequestsSent           DirectChatRequest[]         @relation("ChatRequestSender")
+  chatRequestsReceived       DirectChatRequest[]         @relation("ChatRequestRecipient")
+  ownedCommunityGroups       CommunityGroup[]            @relation("CommunityGroupOwner")
+  communityMemberships       CommunityGroupMember[]
+  communityPosts             CommunityGroupPost[]
+  communityComments          CommunityGroupComment[]
+  communityInvitesCreated    CommunityGroupInvite[]      @relation("GroupInviteCreator")
+  notificationPreference     UserNotificationPreference?
+
+  @@index([status, createdAt])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model UserProfile {
+  userId                 String               @id
+  displayName            String               @db.VarChar(80)
+  handle                 String?              @unique @db.VarChar(30)
+  bio                    String?              @db.VarChar(500)
+  avatarKey              String?              @db.VarChar(512)
+  coverKey               String?              @db.VarChar(512)
+  visibility             ProfileVisibility    @default(PUBLIC)
+  showActivity           Boolean              @default(true)
+  shareListeningActivity Boolean              @default(false)
+  showInterests          Boolean              @default(true)
+  showSubscriptions      Boolean              @default(true)
+  showPlaylists          Boolean              @default(true)
+  messagePrivacy         DirectMessagePrivacy @default(FOLLOWING)
+  locale                 String               @default("en") @db.VarChar(5)
+  timezone               String               @default("UTC") @db.VarChar(64)
+  createdAt              DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime             @updatedAt @db.Timestamptz(3)
+  user                   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model AccountSession {
+  id            String         @id @default(cuid())
+  userId        String
+  familyId      String         @unique @db.VarChar(64)
+  userAgent     String?        @db.VarChar(512)
+  ipAddressHash String?        @db.VarChar(128)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  lastSeenAt    DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime       @db.Timestamptz(3)
+  revokedAt     DateTime?      @db.Timestamptz(3)
+  revokeReason  String?        @db.VarChar(80)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
+  @@map("account_sessions")
+}
+
+model RefreshToken {
+  id           String         @id @default(cuid())
+  sessionId    String
+  familyId     String         @db.VarChar(64)
+  tokenHash    String         @unique @db.VarChar(64)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime       @db.Timestamptz(3)
+  consumedAt   DateTime?      @db.Timestamptz(3)
+  revokedAt    DateTime?      @db.Timestamptz(3)
+  replacedById String?
+  session      AccountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([sessionId, revokedAt, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id          String              @id @default(cuid())
+  key         String              @db.VarChar(64)
+  name        String              @db.VarChar(100)
+  scope       RoleScope
+  isSystem    Boolean             @default(false)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  permissions RolePermission[]
+  userRoles   UserRole[]
+  memberships CreatorMembership[]
+  invitations CreatorInvitation[]
+
+  @@unique([key, scope])
+  @@map("roles")
+}
+
+model Permission {
+  id              String           @id @default(cuid())
+  key             String           @unique @db.VarChar(120)
+  description     String           @db.VarChar(255)
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  assignedBy String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model CreatorOrganization {
+  id          String              @id @default(cuid())
+  ownerUserId String
+  name        String              @db.VarChar(100)
+  slug        String              @unique @db.VarChar(80)
+  description String?             @db.VarChar(500)
+  status      OrganizationStatus  @default(ACTIVE)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @db.Timestamptz(3)
+  deletedAt   DateTime?           @db.Timestamptz(3)
+  owner       User                @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  memberships CreatorMembership[]
+  invitations CreatorInvitation[]
+  auditLogs   AuditLog[]
+  podcasts    Podcast[]
+
+  @@index([ownerUserId, status])
+  @@map("creator_organizations")
+}
+
+model CreatorMembership {
+  id             String              @id @default(cuid())
+  organizationId String
+  userId         String
+  roleId         String
+  joinedAt       DateTime            @default(now()) @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  organization   CreatorOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role                @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, userId])
+  @@index([userId, createdAt])
+  @@index([organizationId, roleId])
+  @@map("creator_memberships")
+}
+
+model CreatorInvitation {
+  id              String              @id @default(cuid())
+  organizationId  String
+  invitedByUserId String
+  emailNormalized String              @db.VarChar(320)
+  roleId          String
+  tokenHash       String              @unique @db.VarChar(64)
+  status          InvitationStatus    @default(PENDING)
+  expiresAt       DateTime            @db.Timestamptz(3)
+  acceptedAt      DateTime?           @db.Timestamptz(3)
+  revokedAt       DateTime?           @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  organization    CreatorOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy       User                @relation("InvitationCreator", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  role            Role                @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, expiresAt])
+  @@index([emailNormalized, status])
+  @@map("creator_invitations")
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique @db.VarChar(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique @db.VarChar(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id             String               @id @default(cuid())
+  actorUserId    String?
+  organizationId String?
+  action         String               @db.VarChar(120)
+  targetType     String               @db.VarChar(80)
+  targetId       String?              @db.VarChar(128)
+  metadata       Json?
+  ipAddressHash  String?              @db.VarChar(128)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  actor          User?                @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  organization   CreatorOrganization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("audit_logs")
+}
+
+model Podcast {
+  id                   String                      @id @default(cuid())
+  organizationId       String?
+  createdByUserId      String?
+  title                String                      @db.VarChar(180)
+  slug                 String                      @unique @db.VarChar(200)
+  subtitle             String?                     @db.VarChar(300)
+  description          String?                     @db.Text
+  shortDescription     String?                     @db.VarChar(500)
+  language             String                      @default("fa") @db.VarChar(12)
+  author               String?                     @db.VarChar(180)
+  publisherName        String?                     @db.VarChar(180)
+  contactEmail         String?                     @db.VarChar(320)
+  copyrightNotice      String?                     @db.VarChar(500)
+  guid                 String?                     @unique @db.VarChar(2048)
+  websiteUrl           String?                     @db.VarChar(2048)
+  coverImageUrl        String?                     @db.VarChar(2048)
+  status               PodcastStatus               @default(DRAFT)
+  visibility           ContentVisibility           @default(PUBLIC)
+  isExplicit           Boolean                     @default(false)
+  isFeatured           Boolean                     @default(false)
+  totalEpisodes        Int                         @default(0)
+  publishedAt          DateTime?                   @db.Timestamptz(3)
+  createdAt            DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                    @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime?                   @db.Timestamptz(3)
+  organization         CreatorOrganization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  creator              User?                       @relation("PodcastCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  episodes             Episode[]
+  communityGroups      CommunityGroup[]
+  feeds                PodcastFeed[]
+  mediaUploads         PodcastMediaUpload[]
+  categories           PodcastCategory[]
+  tags                 PodcastTag[]
+  subscriptions        PodcastSubscription[]
+  recentlyViewed       RecentlyViewedPodcast[]
+  socialPosts          SocialPost[]
+  discoveredCandidates DiscoveredPodcast[]
+  sourceIdentities     PodcastSourceIdentity[]
+  languageAssessments  PodcastLanguageAssessment[]
+
+  @@index([status, visibility, publishedAt])
+  @@index([organizationId, status])
+  @@index([createdByUserId, createdAt])
+  @@index([language, status])
+  @@map("podcasts")
+}
+
+model DiscoverySource {
+  id            String               @id @default(cuid())
+  key           String               @unique @db.VarChar(80)
+  name          String               @db.VarChar(180)
+  providerType  DiscoverySourceType
+  enabled       Boolean              @default(true)
+  configuration Json                 @default("{}")
+  lastRunAt     DateTime?            @db.Timestamptz(3)
+  lastSuccessAt DateTime?            @db.Timestamptz(3)
+  lastError     String?              @db.VarChar(2000)
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime             @updatedAt @db.Timestamptz(3)
+  candidates    DiscoveredPodcast[]
+  sourceRuns    DiscoverySourceRun[]
+
+  @@index([enabled, providerType])
+  @@map("discovery_sources")
+}
+
+model DiscoveryRun {
+  id                    String                  @id @default(cuid())
+  status                DiscoveryRunStatus      @default(QUEUED)
+  startedAt             DateTime?               @db.Timestamptz(3)
+  finishedAt            DateTime?               @db.Timestamptz(3)
+  sourcesAttempted      Int                     @default(0)
+  candidatesFound       Int                     @default(0)
+  candidatesApproved    Int                     @default(0)
+  candidatesRejected    Int                     @default(0)
+  candidatesReviewed    Int                     @default(0)
+  errorMessage          String?                 @db.VarChar(2000)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  sourceRuns            DiscoverySourceRun[]
+  candidates            DiscoveredPodcast[]
+  candidateObservations DiscoveryRunCandidate[]
+
+  @@index([status, createdAt])
+  @@map("discovery_runs")
+}
+
+model DiscoveryRunCandidate {
+  discoveryRunId String
+  candidateId    String
+  status         DiscoveredPodcastStatus
+  observedAt     DateTime                @default(now()) @db.Timestamptz(3)
+  discoveryRun   DiscoveryRun            @relation(fields: [discoveryRunId], references: [id], onDelete: Cascade)
+  candidate      DiscoveredPodcast       @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@id([discoveryRunId, candidateId])
+  @@index([discoveryRunId, status])
+  @@map("discovery_run_candidates")
+}
+
+model DiscoverySourceRun {
+  id              String                   @id @default(cuid())
+  discoveryRunId  String
+  sourceId        String
+  status          DiscoverySourceRunStatus @default(QUEUED)
+  startedAt       DateTime?                @db.Timestamptz(3)
+  finishedAt      DateTime?                @db.Timestamptz(3)
+  candidatesFound Int                      @default(0)
+  errorMessage    String?                  @db.VarChar(2000)
+  discoveryRun    DiscoveryRun             @relation(fields: [discoveryRunId], references: [id], onDelete: Cascade)
+  source          DiscoverySource          @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([discoveryRunId, sourceId])
+  @@index([sourceId, startedAt])
+  @@index([status, startedAt])
+  @@map("discovery_source_runs")
+}
+
+model DiscoveredPodcast {
+  id                     String                         @id @default(cuid())
+  sourceId               String
+  discoveryRunId         String
+  podcastId              String?
+  duplicateOfId          String?
+  title                  String                         @db.VarChar(180)
+  author                 String?                        @db.VarChar(180)
+  description            String?                        @db.Text
+  websiteUrl             String?                        @db.VarChar(2048)
+  feedUrl                String?                        @db.VarChar(2048)
+  canonicalFeedUrl       String?                        @db.VarChar(2048)
+  imageUrl               String?                        @db.VarChar(2048)
+  externalId             String?                        @db.VarChar(512)
+  externalUrl            String?                        @db.VarChar(2048)
+  language               String?                        @db.VarChar(12)
+  languageScore          Int?
+  languageClassification PersianLanguageClassification?
+  languageEvidence       Json?
+  status                 DiscoveredPodcastStatus        @default(DISCOVERED)
+  firstDiscoveredAt      DateTime                       @default(now()) @db.Timestamptz(3)
+  lastDiscoveredAt       DateTime                       @default(now()) @db.Timestamptz(3)
+  importedAt             DateTime?                      @db.Timestamptz(3)
+  lastError              String?                        @db.VarChar(2000)
+  createdAt              DateTime                       @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                       @updatedAt @db.Timestamptz(3)
+  source                 DiscoverySource                @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  discoveryRun           DiscoveryRun                   @relation(fields: [discoveryRunId], references: [id], onDelete: Cascade)
+  podcast                Podcast?                       @relation(fields: [podcastId], references: [id], onDelete: SetNull)
+  duplicateOf            DiscoveredPodcast?             @relation("DiscoveredPodcastDuplicate", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates             DiscoveredPodcast[]            @relation("DiscoveredPodcastDuplicate")
+  languageAssessments    PodcastLanguageAssessment[]
+  decisions              DiscoveryDecision[]
+  runObservations        DiscoveryRunCandidate[]
+
+  @@unique([sourceId, externalId])
+  @@index([status, languageClassification, lastDiscoveredAt])
+  @@index([canonicalFeedUrl])
+  @@index([podcastId, status])
+  @@index([duplicateOfId])
+  @@map("discovered_podcasts")
+}
+
+model PodcastSourceIdentity {
+  id          String   @id @default(cuid())
+  podcastId   String
+  provider    String   @db.VarChar(80)
+  externalId  String   @db.VarChar(512)
+  externalUrl String?  @db.VarChar(2048)
+  feedUrl     String?  @db.VarChar(2048)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  podcast     Podcast  @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalId])
+  @@index([podcastId, provider])
+  @@map("podcast_source_identities")
+}
+
+model PodcastLanguageAssessment {
+  id             String                        @id @default(cuid())
+  podcastId      String?
+  candidateId    String?
+  language       String                        @db.VarChar(12)
+  score          Int
+  classification PersianLanguageClassification
+  evidence       Json
+  assessedAt     DateTime                      @default(now()) @db.Timestamptz(3)
+  podcast        Podcast?                      @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  candidate      DiscoveredPodcast?            @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([podcastId, assessedAt])
+  @@index([candidateId, assessedAt])
+  @@map("podcast_language_assessments")
+}
+
+model DiscoveryDecision {
+  id          String                @id @default(cuid())
+  candidateId String
+  actorUserId String?
+  type        DiscoveryDecisionType
+  reason      String?               @db.VarChar(2000)
+  metadata    Json?
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  candidate   DiscoveredPodcast     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  actor       User?                 @relation("DiscoveryDecisionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([candidateId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("discovery_decisions")
+}
+
+model Episode {
+  id                        String              @id @default(cuid())
+  podcastId                 String
+  guid                      String              @db.VarChar(2048)
+  title                     String              @db.VarChar(300)
+  subtitle                  String?             @db.VarChar(300)
+  slug                      String              @db.VarChar(320)
+  description               String?             @db.Text
+  author                    String?             @db.VarChar(180)
+  websiteUrl                String?             @db.VarChar(2048)
+  episodeType               String              @default("FULL") @db.VarChar(20)
+  audioUrl                  String?             @db.VarChar(2048)
+  audioMimeType             String?             @db.VarChar(160)
+  audioFileSize             BigInt?
+  durationSeconds           Int?
+  waveformPeaks             Json?
+  waveformAudioUrl          String?             @db.VarChar(2048)
+  waveformAttemptedAudioUrl String?             @db.VarChar(2048)
+  waveformAttemptedAt       DateTime?           @db.Timestamptz(3)
+  waveformGeneratedAt       DateTime?           @db.Timestamptz(3)
+  imageUrl                  String?             @db.VarChar(2048)
+  episodeNumber             Int?
+  seasonNumber              Int?
+  isExplicit                Boolean             @default(false)
+  status                    EpisodeStatus       @default(PUBLISHED)
+  publishedAt               DateTime?           @db.Timestamptz(3)
+  scheduledAt               DateTime?           @db.Timestamptz(3)
+  sourceUpdatedAt           DateTime?           @db.Timestamptz(3)
+  createdAt                 DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime            @updatedAt @db.Timestamptz(3)
+  podcast                   Podcast             @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  favorites                 EpisodeFavorite[]
+  reactions                 EpisodeReaction[]
+  progressEntries           ListeningProgress[]
+  historyEntries            ListeningHistory[]
+  playlistItems             PlaylistItem[]
+  comments                  EpisodeComment[]
+  discussions               EpisodeDiscussion[]
+  socialPosts               SocialPost[]
+
+  @@unique([podcastId, guid])
+  @@unique([podcastId, slug])
+  @@index([podcastId, status, publishedAt])
+  @@index([publishedAt])
+  @@map("episodes")
+}
+
+model PodcastFeed {
+  id             String        @id @default(cuid())
+  podcastId      String
+  url            String        @unique @db.VarChar(2048)
+  canonicalUrl   String        @unique @db.VarChar(2048)
+  etag           String?       @db.VarChar(512)
+  lastModified   String?       @db.VarChar(512)
+  lastFetchedAt  DateTime?     @db.Timestamptz(3)
+  lastSuccessAt  DateTime?     @db.Timestamptz(3)
+  nextFetchAt    DateTime?     @db.Timestamptz(3)
+  lastHttpStatus Int?
+  lastError      String?       @db.VarChar(1000)
+  enabled        Boolean       @default(true)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+  podcast        Podcast       @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  syncRuns       FeedSyncRun[]
+
+  @@index([enabled, nextFetchAt])
+  @@map("podcast_feeds")
+}
+
+model PodcastCategory {
+  podcastId  String
+  categoryId String
+  podcast    Podcast  @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([podcastId, categoryId])
+  @@map("podcast_categories")
+}
+
+model PodcastTag {
+  podcastId String
+  tagId     String
+  podcast   Podcast @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([podcastId, tagId])
+  @@map("podcast_tags")
+}
+
+model Category {
+  id            String                 @id @default(cuid())
+  name          String                 @db.VarChar(100)
+  slug          String                 @unique @db.VarChar(120)
+  description   String?                @db.VarChar(500)
+  parentId      String?
+  sortOrder     Int                    @default(0)
+  isActive      Boolean                @default(true)
+  parent        Category?              @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children      Category[]             @relation("CategoryTree")
+  podcasts      PodcastCategory[]
+  userInterests UserCategoryInterest[]
+  groups        CommunityGroup[]
+  createdAt     DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Tag {
+  id        String       @id @default(cuid())
+  name      String       @unique @db.VarChar(80)
+  slug      String       @unique @db.VarChar(100)
+  podcasts  PodcastTag[]
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@map("tags")
+}
+
+model FeedSyncRun {
+  id              String         @id @default(cuid())
+  feedId          String
+  status          FeedSyncStatus @default(QUEUED)
+  startedAt       DateTime?      @db.Timestamptz(3)
+  finishedAt      DateTime?      @db.Timestamptz(3)
+  httpStatus      Int?
+  episodesSeen    Int            @default(0)
+  episodesAdded   Int            @default(0)
+  episodesUpdated Int            @default(0)
+  errorMessage    String?        @db.VarChar(2000)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  feed            PodcastFeed    @relation(fields: [feedId], references: [id], onDelete: Cascade)
+
+  @@index([feedId, createdAt])
+  @@index([status, createdAt])
+  @@map("feed_sync_runs")
+}
+
+model PodcastSubscription {
+  userId    String
+  podcastId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  podcast   Podcast  @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+
+  @@id([userId, podcastId])
+  @@index([userId, createdAt])
+  @@index([podcastId, createdAt])
+  @@map("podcast_subscriptions")
+}
+
+model EpisodeFavorite {
+  userId    String
+  episodeId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  episode   Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, episodeId])
+  @@index([userId, createdAt])
+  @@map("episode_favorites")
+}
+
+// واکنش مستقیم شنونده به هر اپیزود؛ هر کاربر در هر اپیزود فقط یک واکنش فعال دارد.
+model EpisodeReaction {
+  userId    String
+  episodeId String
+  reaction  String   @db.VarChar(16)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  episode   Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, episodeId])
+  @@index([episodeId, reaction, createdAt])
+  @@map("episode_reactions")
+}
+
+model ListeningProgress {
+  id              String    @id @default(cuid())
+  userId          String
+  episodeId       String
+  positionSeconds Int       @default(0)
+  durationSeconds Int?
+  completedAt     DateTime? @db.Timestamptz(3)
+  lastPlayedAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  episode         Episode   @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, episodeId])
+  @@index([userId, lastPlayedAt])
+  @@index([userId, completedAt])
+  @@map("listening_progress")
+}
+
+model ListeningHistory {
+  id              String    @id @default(cuid())
+  userId          String
+  episodeId       String
+  startedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  endedAt         DateTime? @db.Timestamptz(3)
+  listenedSeconds Int       @default(0)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  episode         Episode   @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@index([episodeId, startedAt])
+  @@map("listening_history")
+}
+
+model Playlist {
+  id          String             @id @default(cuid())
+  userId      String
+  title       String             @db.VarChar(120)
+  description String?            @db.VarChar(500)
+  slug        String             @unique @db.VarChar(160)
+  visibility  PlaylistVisibility @default(PRIVATE)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items       PlaylistItem[]
+  socialPosts SocialPost[]
+
+  @@index([userId, updatedAt])
+  @@index([visibility, updatedAt])
+  @@map("playlists")
+}
+
+model PlaylistItem {
+  id         String   @id @default(cuid())
+  playlistId String
+  episodeId  String
+  position   Int
+  addedAt    DateTime @default(now()) @db.Timestamptz(3)
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  episode    Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, episodeId])
+  @@unique([playlistId, position])
+  @@index([playlistId, position])
+  @@map("playlist_items")
+}
+
+model RecentlyViewedPodcast {
+  userId    String
+  podcastId String
+  viewedAt  DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  podcast   Podcast  @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+
+  @@id([userId, podcastId])
+  @@index([userId, viewedAt])
+  @@map("recently_viewed_podcasts")
+}
+
+model UserCategoryInterest {
+  userId     String
+  categoryId String
+  weight     Int      @default(1)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([userId, categoryId])
+  @@index([userId, weight])
+  @@map("user_category_interests")
+}
+
+model UserFollow {
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  follower    User     @relation("FollowFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("FollowFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId, createdAt])
+  @@index([followerId, createdAt])
+  @@map("user_follows")
+}
+
+model UserBlock {
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId, createdAt])
+  @@map("user_blocks")
+}
+
+// پیام‌رسانی یک‌به‌یک؛ شناسه‌های کاربر به‌صورت مرتب ذخیره می‌شوند تا برای هر جفت فقط یک مکالمه ساخته شود.
+model DirectConversation {
+  id            String                     @id @default(cuid())
+  userLowId     String
+  userHighId    String
+  createdAt     DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime                   @updatedAt @db.Timestamptz(3)
+  lastMessageAt DateTime?                  @db.Timestamptz(3)
+  userLow       User                       @relation("ConversationLowUser", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh      User                       @relation("ConversationHighUser", fields: [userHighId], references: [id], onDelete: Cascade)
+  members       DirectConversationMember[]
+  messages      DirectMessage[]
+
+  @@unique([userLowId, userHighId])
+  @@index([userLowId, lastMessageAt])
+  @@index([userHighId, lastMessageAt])
+  @@map("direct_conversations")
+}
+
+model DirectConversationMember {
+  conversationId String
+  userId         String
+  joinedAt       DateTime           @default(now()) @db.Timestamptz(3)
+  lastReadAt     DateTime?          @db.Timestamptz(3)
+  conversation   DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, lastReadAt])
+  @@map("direct_conversation_members")
+}
+
+model DirectChatRequest {
+  id          String                  @id @default(cuid())
+  senderId    String
+  recipientId String
+  message     String?                 @db.VarChar(500)
+  status      DirectChatRequestStatus @default(PENDING)
+  createdAt   DateTime                @default(now()) @db.Timestamptz(3)
+  respondedAt DateTime?               @db.Timestamptz(3)
+  sender      User                    @relation("ChatRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient   User                    @relation("ChatRequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, recipientId])
+  @@index([recipientId, status, createdAt])
+  @@index([senderId, status, createdAt])
+  @@map("direct_chat_requests")
+}
+
+model DirectMessage {
+  id             String             @id @default(cuid())
+  conversationId String
+  senderId       String
+  body           String             @db.VarChar(4000)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  editedAt       DateTime?          @db.Timestamptz(3)
+  deletedAt      DateTime?          @db.Timestamptz(3)
+  conversation   DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User               @relation("DirectMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt, id])
+  @@index([senderId, createdAt])
+  @@map("direct_messages")
+}
+
+model EpisodeComment {
+  id                   String               @id @default(cuid())
+  episodeId            String
+  authorId             String
+  parentId             String?
+  timestampSeconds     Int
+  audioUrlSnapshot     String?              @db.VarChar(2048)
+  audioSourceUpdatedAt DateTime?            @db.Timestamptz(3)
+  body                 String               @db.VarChar(2000)
+  createdAt            DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime?            @db.Timestamptz(3)
+  episode              Episode              @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  author               User                 @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  parent               EpisodeComment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies              EpisodeComment[]     @relation("CommentReplies")
+  likes                EpisodeCommentLike[]
+
+  @@index([episodeId, timestampSeconds, createdAt])
+  @@index([parentId, createdAt])
+  @@index([authorId, createdAt])
+  @@map("episode_comments")
+}
+
+model EpisodeCommentLike {
+  commentId String
+  userId    String
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  comment   EpisodeComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId, createdAt])
+  @@map("episode_comment_likes")
+}
+
+model EpisodeDiscussion {
+  id                   String            @id @default(cuid())
+  episodeId            String
+  authorId             String
+  title                String            @db.VarChar(160)
+  body                 String            @db.VarChar(3000)
+  startSeconds         Int
+  endSeconds           Int?
+  audioUrlSnapshot     String?           @db.VarChar(2048)
+  audioSourceUpdatedAt DateTime?         @db.Timestamptz(3)
+  createdAt            DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
+  deletedAt            DateTime?         @db.Timestamptz(3)
+  episode              Episode           @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  author               User              @relation("DiscussionAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  replies              DiscussionReply[]
+
+  @@index([episodeId, startSeconds, createdAt])
+  @@index([authorId, createdAt])
+  @@map("episode_discussions")
+}
+
+model DiscussionReply {
+  id           String            @id @default(cuid())
+  discussionId String
+  authorId     String
+  parentId     String?
+  body         String            @db.VarChar(2000)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+  deletedAt    DateTime?         @db.Timestamptz(3)
+  discussion   EpisodeDiscussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  author       User              @relation("DiscussionReplyAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  parent       DiscussionReply?  @relation("DiscussionReplyTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children     DiscussionReply[] @relation("DiscussionReplyTree")
+
+  @@index([discussionId, createdAt])
+  @@index([parentId, createdAt])
+  @@map("discussion_replies")
+}
+
+model SocialPost {
+  id                 String                 @id @default(cuid())
+  authorId           String
+  body               String                 @db.VarChar(2000)
+  episodeId          String?
+  podcastId          String?
+  playlistId         String?
+  activityType       SocialPostActivityType @default(POST)
+  timestampSeconds   Int?
+  visibility         SocialPostVisibility   @default(PUBLIC)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?              @db.Timestamptz(3)
+  moderationHiddenAt DateTime?              @db.Timestamptz(3)
+  author             User                   @relation("SocialPostAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  episode            Episode?               @relation(fields: [episodeId], references: [id], onDelete: SetNull)
+  podcast            Podcast?               @relation(fields: [podcastId], references: [id], onDelete: SetNull)
+  playlist           Playlist?              @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  likes              SocialPostLike[]
+  reposts            SocialPostRepost[]
+  comments           SocialPostComment[]
+  saves              SocialPostSave[]
+  mentions           SocialPostMention[]
+
+  @@index([authorId, createdAt, id])
+  @@index([visibility, createdAt, id])
+  @@index([episodeId])
+  @@index([playlistId])
+  @@index([activityType, createdAt, id])
+  @@index([moderationHiddenAt])
+  @@map("social_posts")
+}
+
+model SocialPostLike {
+  postId    String
+  userId    String
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId, createdAt])
+  @@map("social_post_likes")
+}
+
+model SocialPostRepost {
+  postId    String
+  userId    String
+  comment   String?    @db.VarChar(500)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId, createdAt])
+  @@map("social_post_reposts")
+}
+
+model SocialPostComment {
+  id                 String                      @id @default(cuid())
+  postId             String
+  authorId           String
+  parentId           String?
+  body               String                      @db.VarChar(1200)
+  createdAt          DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                    @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?                   @db.Timestamptz(3)
+  moderationHiddenAt DateTime?                   @db.Timestamptz(3)
+  post               SocialPost                  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author             User                        @relation("SocialPostCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  parent             SocialPostComment?          @relation("SocialPostCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies            SocialPostComment[]         @relation("SocialPostCommentReplies")
+  reactions          SocialPostCommentReaction[]
+  mentions           SocialPostMention[]
+
+  @@index([postId, createdAt])
+  @@index([parentId, createdAt])
+  @@index([authorId, createdAt])
+  @@index([moderationHiddenAt])
+  @@map("social_post_comments")
+}
+
+model SocialPostSave {
+  postId    String
+  userId    String
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId, createdAt])
+  @@map("social_post_saves")
+}
+
+model SocialPostCommentReaction {
+  commentId String
+  userId    String
+  reaction  String            @db.VarChar(20)
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+  comment   SocialPostComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([commentId, reaction])
+  @@index([userId, createdAt])
+  @@map("social_post_comment_reactions")
+}
+
+model SocialPostMention {
+  id              String             @id @default(cuid())
+  postId          String?
+  commentId       String?
+  actorId         String
+  mentionedUserId String
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+  post            SocialPost?        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comment         SocialPostComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  actor           User               @relation("SocialMentionActor", fields: [actorId], references: [id], onDelete: Cascade)
+  mentionedUser   User               @relation("SocialMentionRecipient", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, mentionedUserId])
+  @@unique([commentId, mentionedUserId])
+  @@index([mentionedUserId, createdAt])
+  @@map("social_post_mentions")
+}
+
+model SocialNotification {
+  id          String                 @id @default(cuid())
+  recipientId String
+  actorId     String?
+  type        SocialNotificationType
+  entityType  String                 @db.VarChar(40)
+  entityId    String                 @db.VarChar(128)
+  dedupeKey   String                 @unique @db.VarChar(220)
+  readAt      DateTime?              @db.Timestamptz(3)
+  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
+  recipient   User                   @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor       User?                  @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, readAt, createdAt])
+  @@map("social_notifications")
+}
+
+model ModerationReport {
+  id             String           @id @default(cuid())
+  reporterId     String
+  targetType     ReportTargetType
+  targetId       String           @db.VarChar(128)
+  reason         String           @db.VarChar(80)
+  details        String?          @db.VarChar(1000)
+  status         ModerationStatus @default(PENDING)
+  moderatorId    String?
+  resolutionNote String?          @db.VarChar(1000)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  reviewedAt     DateTime?        @db.Timestamptz(3)
+  reporter       User             @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  moderator      User?            @relation("ReportModerator", fields: [moderatorId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@index([reporterId, createdAt])
+  @@map("moderation_reports")
+}
+
+// انجمن‌های شنوندگان؛ دسترسی خصوصی فقط از طریق عضویت فعال یا دعوت معتبر انجام می‌شود.
+enum CommunityGroupVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum CommunityGroupRole {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum CommunityGroupMemberStatus {
+  ACTIVE
+  BANNED
+}
+
+model CommunityGroup {
+  id          String                   @id @default(cuid())
+  slug        String                   @unique @db.VarChar(100)
+  name        String                   @db.VarChar(100)
+  description String?                  @db.VarChar(1000)
+  rules       String?                  @db.VarChar(5000)
+  visibility  CommunityGroupVisibility @default(PUBLIC)
+  ownerId     String
+  podcastId   String?
+  categoryId  String?
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                 @updatedAt @db.Timestamptz(3)
+  archivedAt  DateTime?                @db.Timestamptz(3)
+  owner       User                     @relation("CommunityGroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  podcast     Podcast?                 @relation(fields: [podcastId], references: [id], onDelete: SetNull)
+  category    Category?                @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  members     CommunityGroupMember[]
+  posts       CommunityGroupPost[]
+  invites     CommunityGroupInvite[]
+
+  @@unique([podcastId])
+  @@index([visibility, createdAt])
+  @@index([podcastId, createdAt])
+  @@index([categoryId, visibility, createdAt])
+  @@map("community_groups")
+}
+
+model CommunityGroupMember {
+  groupId  String
+  userId   String
+  role     CommunityGroupRole         @default(MEMBER)
+  status   CommunityGroupMemberStatus @default(ACTIVE)
+  joinedAt DateTime                   @default(now()) @db.Timestamptz(3)
+  group    CommunityGroup             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user     User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId, joinedAt])
+  @@index([groupId, role, status])
+  @@map("community_group_members")
+}
+
+model CommunityGroupPost {
+  id        String                  @id @default(cuid())
+  groupId   String
+  authorId  String
+  body      String                  @db.VarChar(4000)
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime?               @db.Timestamptz(3)
+  hiddenAt  DateTime?               @db.Timestamptz(3)
+  group     CommunityGroup          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  author    User                    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments  CommunityGroupComment[]
+
+  @@index([groupId, createdAt, id])
+  @@index([authorId, createdAt])
+  @@map("community_group_posts")
+}
+
+model CommunityGroupComment {
+  id        String                  @id @default(cuid())
+  postId    String
+  authorId  String
+  parentId  String?
+  body      String                  @db.VarChar(2000)
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime?               @db.Timestamptz(3)
+  hiddenAt  DateTime?               @db.Timestamptz(3)
+  post      CommunityGroupPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User                    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent    CommunityGroupComment?  @relation("GroupCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   CommunityGroupComment[] @relation("GroupCommentReplies")
+
+  @@index([postId, createdAt])
+  @@index([parentId, createdAt])
+  @@map("community_group_comments")
+}
+
+model CommunityGroupInvite {
+  id          String         @id @default(cuid())
+  groupId     String
+  createdById String
+  tokenHash   String         @unique @db.VarChar(64)
+  expiresAt   DateTime?      @db.Timestamptz(3)
+  maxUses     Int?
+  useCount    Int            @default(0)
+  revokedAt   DateTime?      @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  group       CommunityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy   User           @relation("GroupInviteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([groupId, createdAt])
+  @@map("community_group_invites")
+}
+
+model UserNotificationPreference {
+  userId             String   @id
+  follows            Boolean  @default(true)
+  socialInteractions Boolean  @default(true)
+  mentions           Boolean  @default(true)
+  directMessages     Boolean  @default(true)
+  newEpisodes        Boolean  @default(true)
+  groupActivity      Boolean  @default(true)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_notification_preferences")
+}
+
+// Outbox پایدار: رویداد و عملیات اصلی در یک تراکنش ثبت می‌شوند؛ Worker اعلان نهایی را می‌سازد.
+model NotificationOutbox {
+  id          String    @id @default(cuid())
+  eventType   String    @db.VarChar(50)
+  payload     Json
+  dedupeKey   String    @unique @db.VarChar(220)
+  status      String    @default("PENDING") @db.VarChar(20)
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  lockedAt    DateTime? @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+  lastError   String?   @db.VarChar(1000)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([status, availableAt, createdAt])
+  @@map("notification_outbox")
+}
+
+model PlatformSetting {
+  key       String   @id @db.VarChar(120)
+  value     Json
+  updatedBy String?  @db.VarChar(128)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([updatedAt])
+  @@map("platform_settings")
+}
+
+model AvatarUpload {
+  id           String    @id @default(cuid())
+  userId       String
+  objectKey    String    @unique @db.VarChar(512)
+  contentType  String    @db.VarChar(80)
+  expectedSize Int
+  expiresAt    DateTime  @db.Timestamptz(3)
+  usedAt       DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt, usedAt])
+  @@map("avatar_uploads")
+}
+
+model PodcastMediaUpload {
+  id                  String    @id @default(cuid())
+  podcastId           String
+  episodeId           String?
+  userId              String
+  kind                String    @db.VarChar(20)
+  objectKey           String    @unique @db.VarChar(512)
+  contentType         String    @db.VarChar(160)
+  expectedSize        BigInt
+  expiresAt           DateTime  @db.Timestamptz(3)
+  usedAt              DateTime?
+  uploadId            String?   @db.VarChar(512)
+  uploadMode          String    @default("SINGLE") @db.VarChar(20)
+  partSize            Int?
+  completedAt         DateTime? @db.Timestamptz(3)
+  abortedAt           DateTime? @db.Timestamptz(3)
+  completionStartedAt DateTime? @db.Timestamptz(3)
+  storageCompletedAt  DateTime? @db.Timestamptz(3)
+  abortRequestedAt    DateTime? @db.Timestamptz(3)
+  lastError           String?   @db.VarChar(1000)
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  podcast             Podcast   @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt, usedAt])
+  @@index([podcastId, kind, episodeId])
+  @@map("podcast_media_uploads")
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@castaminofen/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./tokens.css": "./src/tokens.css"
+  },
+  "peerDependencies": {
+    "react": ">=19.0.0"
+  },
+  "scripts": {
+    "build": "node -e \"console.log('UI package source is consumed directly by Next.js')\"",
+    "lint": "node -e \"console.log('Lint is run from the monorepo root')\"",
+    "typecheck": "node -e \"console.log('Typecheck is run from the monorepo root')\"",
+    "test": "node -e \"console.log('UI interaction tests are pending test-runner installation')\""
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2"
+  }
+}

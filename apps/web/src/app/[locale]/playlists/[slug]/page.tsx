@@ -1,0 +1,10 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ShareLinkButton } from '@/components/share-link-button';
+import { getTranslations } from 'next-intl/server';
+const API=(process.env.API_BASE_URL??process.env.NEXT_PUBLIC_API_BASE_URL??'http://localhost:4000/api/v1').replace(/\/$/,'');
+type Playlist={title:string;description?:string|null;slug:string;updatedAt?:string;user:{profile?:{displayName:string;handle?:string|null}|null};items:{id:string;episode:{id:string;title:string;podcast:{title:string}}}[]};
+async function load(slug:string):Promise<Playlist|null>{try{const r=await fetch(`${API}/catalog/playlists/${encodeURIComponent(slug)}`,{next:{revalidate:15}});return r.ok?(await r.json()).data:null;}catch{return null;}}
+export async function generateMetadata({params}:{params:Promise<{slug:string}>}):Promise<Metadata>{const p=await load((await params).slug);return p?{title:`${p.title} | Castaminofen`,description:p.description??'Public playlist on Castaminofen.'}:{title:'Playlist not found'};}
+export default async function PlaylistPage({params}:{params:Promise<{locale:string;slug:string}>}){
+  const t = await getTranslations('pagePlaylistsSlug');const {locale,slug}=await params;const p=await load(slug);if(!p)return <main className="listener-page"><h1>Playlist not found</h1><Link href={`/${locale}/explore`}>Explore</Link></main>;return <main className="listener-page"><span className="listener-eyebrow">{t('publicPlaylist')}</span><h1>{p.title}</h1>{p.description&&<p>{p.description}</p>}<p className="listener-muted">{t('createdBy')}{p.user.profile?.displayName??'Castaminofen listener'} · {p.items.length} {t('episodes')}</p><div className="simple-list">{p.items.map((x,i)=><Link key={x.id} href={`/${locale}/episodes/${x.episode.id}`}><strong>{i+1}. {x.episode.title}</strong><span>{x.episode.podcast.title}</span></Link>)}</div>{!p.items.length&&<p className="listener-muted">{t('thisPlaylistIsEmpty')}</p>}<div className="detail-actions"><ShareLinkButton title={p.title} locale={locale==='fa'?'fa':'en'} /></div></main>;}

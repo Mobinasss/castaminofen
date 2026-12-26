@@ -1,0 +1,47 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/castaminofen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.16.0
+      - name: Require committed pnpm lockfile
+        run: test -f pnpm-lock.yaml || (echo "::error::pnpm-lock.yaml is missing; generate it with pnpm install and commit it before CI can run reproducibly." && exit 1)
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @castaminofen/api exec prisma generate
+      - run: node scripts/verify-foundation.mjs
+      - run: node scripts/verify-phase2.mjs
+      - run: node scripts/verify-phase3.mjs
+      - run: node scripts/verify-phase4.mjs
+      - run: node scripts/verify-phase5.mjs
+      - run: node scripts/verify-phase6.mjs
+      - run: node scripts/verify-phase7.mjs
+      - run: node scripts/verify-phase8.mjs
+      - run: node scripts/verify-phase9.mjs
+      - run: node scripts/verify-phase10.mjs
+      - run: node scripts/verify-listener-identity.mjs
+      - run: node scripts/verify-social-feed.mjs
+      - run: node scripts/verify-social-interactions.mjs
+      - run: node scripts/verify-messaging.mjs
+      - run: node scripts/verify-groups-notifications.mjs
+      - run: node scripts/verify-audio-engine.mjs
+      - run: node scripts/verify-audio-experience.mjs
+      - run: node scripts/verify-audio-social.mjs
+      - run: node scripts/verify-production-hardening.mjs
+      - run: pnpm --filter @castaminofen/api exec prisma validate
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build

@@ -1,0 +1,59 @@
+name: castaminofen
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: audio
+      POSTGRES_PASSWORD: audio_dev_only
+      POSTGRES_DB: castaminofen
+    ports: ["5432:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audio -d castaminofen"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports: ["6390:6379"]
+    volumes: ["redis_data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: minio_dev
+      MINIO_ROOT_PASSWORD: minio_dev_secret
+      MINIO_DEFAULT_BUCKETS: audio-local
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:3000,http://127.0.0.1:3000
+      MINIO_API_CORS_ALLOW_METHODS: GET,HEAD,PUT,POST,DELETE,OPTIONS
+      MINIO_API_CORS_ALLOW_HEADERS: "*"
+      MINIO_API_CORS_ALLOW_EXPOSE_HEADERS: ETag,Content-Length,Content-Range
+      MINIO_API_CORS_ALLOW_CREDENTIALS: "true"
+      MINIO_DATA_DIR: /bitnami/minio/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/bitnami/minio/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mc --config-dir /tmp/.mc alias set health
+          http://127.0.0.1:9000
+          "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+          >/dev/null 2>&1 &&
+          mc --config-dir /tmp/.mc ready health
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

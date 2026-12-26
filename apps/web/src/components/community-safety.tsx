@@ -1,0 +1,6 @@
+'use client';
+import {useState} from 'react';
+import {authenticatedRequest} from '@/lib/auth-api';
+import { useTranslations } from 'next-intl';
+export function ReportButton({targetType,targetId}:{targetType:'USER'|'COMMENT'|'DISCUSSION'|'DISCUSSION_REPLY';targetId:string;locale:'fa'|'en'}){
+  const t = useTranslations('communitySafety');const [reason,setReason]=useState('spam');const [sent,setSent]=useState(false);const [busy,setBusy]=useState(false);async function report(){setBusy(true);try{await authenticatedRequest('/social/reports',{method:'POST',body:JSON.stringify({targetType,targetId,reason})});setSent(true);}catch{/* keep the action available for retry */}finally{setBusy(false);}}return sent?<small>{t('reported')}</small>:<span className="safety-action"><select aria-label={t('reportReason')} value={reason} onChange={e=>setReason(e.target.value)}><option value="spam">{t('spam')}</option><option value="harassment">{t('harassment')}</option><option value="hate">{t('hate')}</option><option value="misinformation">{t('misinformation')}</option><option value="other">{t('other')}</option></select><button disabled={busy} onClick={()=>void report()}>{busy?'…':t('report')}</button></span>;}

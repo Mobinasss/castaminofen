@@ -1,0 +1,32 @@
+{
+  "name": "@castaminofen/worker",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "rss:enqueue": "tsx src/rss/enqueue.ts",
+    "notifications:dev": "tsx watch src/notifications/main.ts",
+    "notifications:start": "node dist/notifications/main.js",
+    "notifications:worker": "tsx src/notifications/main.ts"
+  },
+  "dependencies": {
+    "bullmq": "5.58.5",
+    "argon2": "0.44.0",
+    "ioredis": "5.8.1",
+    "fast-xml-parser": "5.3.4",
+    "pg": "8.16.3",
+    "dotenv": "16.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "@types/pg": "8.15.5",
+    "vitest": "3.2.4"
+  }
+}

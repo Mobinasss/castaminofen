@@ -1,0 +1,1 @@
+ALTER TYPE "DiscoverySourceType" ADD VALUE IF NOT EXISTS 'DOTCAST';

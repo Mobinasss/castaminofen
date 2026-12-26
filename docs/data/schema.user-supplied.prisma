@@ -1,0 +1,441 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum RoleScope {
+  GLOBAL
+  ORGANIZATION
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum PodcastStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ContentVisibility {
+  PUBLIC
+  PRIVATE
+  UNLISTED
+}
+
+enum EpisodeStatus {
+  DRAFT
+  PUBLISHED
+  PROCESSING
+  FAILED
+}
+
+enum FeedSyncStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id                       String                    @id @default(cuid())
+  email                    String                    @unique @db.VarChar(320)
+  emailNormalized          String                    @unique @db.VarChar(320)
+  passwordHash             String                    @db.VarChar(255)
+  status                   UserStatus                @default(ACTIVE)
+  emailVerifiedAt          DateTime?                 @db.Timestamptz(3)
+  lastLoginAt              DateTime?                 @db.Timestamptz(3)
+  passwordChangedAt        DateTime?                 @db.Timestamptz(3)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
+  deletedAt                DateTime?                 @db.Timestamptz(3)
+  profile                  UserProfile?
+  sessions                 AccountSession[]
+  globalRoles              UserRole[]
+  memberships              CreatorMembership[]
+  ownedOrganizations       CreatorOrganization[]     @relation("OrganizationOwner")
+  invitationsCreated       CreatorInvitation[]       @relation("InvitationCreator")
+  emailVerificationTokens  EmailVerificationToken[]
+  passwordResetTokens      PasswordResetToken[]
+  auditLogs                AuditLog[]                @relation("AuditActor")
+  podcastsCreated          Podcast[]                  @relation("PodcastCreator")
+
+  @@index([status, createdAt])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model UserProfile {
+  userId       String   @id
+  displayName  String   @db.VarChar(80)
+  handle       String?  @unique @db.VarChar(30)
+  bio          String?  @db.VarChar(500)
+  avatarKey    String?  @db.VarChar(512)
+  locale       String   @default("en") @db.VarChar(5)
+  timezone     String   @default("UTC") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model AccountSession {
+  id             String         @id @default(cuid())
+  userId         String
+  familyId       String         @unique @db.VarChar(64)
+  userAgent      String?        @db.VarChar(512)
+  ipAddressHash  String?        @db.VarChar(128)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  lastSeenAt     DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime       @db.Timestamptz(3)
+  revokedAt      DateTime?      @db.Timestamptz(3)
+  revokeReason   String?        @db.VarChar(80)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens  RefreshToken[]
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
+  @@map("account_sessions")
+}
+
+model RefreshToken {
+  id           String         @id @default(cuid())
+  sessionId    String
+  familyId     String         @db.VarChar(64)
+  tokenHash    String         @unique @db.VarChar(64)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime       @db.Timestamptz(3)
+  consumedAt   DateTime?      @db.Timestamptz(3)
+  revokedAt    DateTime?      @db.Timestamptz(3)
+  replacedById String?
+  session      AccountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([sessionId, revokedAt, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id           String             @id @default(cuid())
+  key          String             @db.VarChar(64)
+  name         String             @db.VarChar(100)
+  scope        RoleScope
+  isSystem     Boolean            @default(false)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  permissions  RolePermission[]
+  userRoles    UserRole[]
+  memberships  CreatorMembership[]
+  invitations  CreatorInvitation[]
+
+  @@unique([key, scope])
+  @@map("roles")
+}
+
+model Permission {
+  id             String           @id @default(cuid())
+  key            String           @unique @db.VarChar(120)
+  description    String           @db.VarChar(255)
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId        String
+  permissionId  String
+  role          Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  assignedBy String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model CreatorOrganization {
+  id           String                @id @default(cuid())
+  ownerUserId  String
+  name         String                @db.VarChar(100)
+  slug         String                @unique @db.VarChar(80)
+  description  String?               @db.VarChar(500)
+  status       OrganizationStatus    @default(ACTIVE)
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime              @updatedAt @db.Timestamptz(3)
+  deletedAt    DateTime?             @db.Timestamptz(3)
+  owner        User                  @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  memberships  CreatorMembership[]
+  invitations  CreatorInvitation[]
+  auditLogs    AuditLog[]
+  podcasts     Podcast[]
+
+  @@index([ownerUserId, status])
+  @@map("creator_organizations")
+}
+
+model CreatorMembership {
+  id              String              @id @default(cuid())
+  organizationId  String
+  userId          String
+  roleId          String
+  joinedAt        DateTime            @default(now()) @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+  organization    CreatorOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role            Role                @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, userId])
+  @@index([userId, createdAt])
+  @@index([organizationId, roleId])
+  @@map("creator_memberships")
+}
+
+model CreatorInvitation {
+  id                String           @id @default(cuid())
+  organizationId    String
+  invitedByUserId   String
+  emailNormalized   String           @db.VarChar(320)
+  roleId            String
+  tokenHash         String           @unique @db.VarChar(64)
+  status            InvitationStatus @default(PENDING)
+  expiresAt         DateTime         @db.Timestamptz(3)
+  acceptedAt        DateTime?        @db.Timestamptz(3)
+  revokedAt         DateTime?        @db.Timestamptz(3)
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+  organization      CreatorOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy         User             @relation("InvitationCreator", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  role              Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, status, expiresAt])
+  @@index([emailNormalized, status])
+  @@map("creator_invitations")
+}
+
+model EmailVerificationToken {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique @db.VarChar(64)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  consumedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique @db.VarChar(64)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  consumedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id              String               @id @default(cuid())
+  actorUserId     String?
+  organizationId  String?
+  action          String               @db.VarChar(120)
+  targetType      String               @db.VarChar(80)
+  targetId        String?              @db.VarChar(128)
+  metadata        Json?
+  ipAddressHash   String?              @db.VarChar(128)
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  actor           User?                @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  organization    CreatorOrganization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("audit_logs")
+}
+
+
+model Podcast {
+  id                String             @id @default(cuid())
+  organizationId    String?
+  createdByUserId   String?
+  title             String             @db.VarChar(180)
+  slug              String             @unique @db.VarChar(200)
+  description       String?            @db.Text
+  language          String             @default("fa") @db.VarChar(12)
+  author            String?            @db.VarChar(180)
+  websiteUrl        String?            @db.VarChar(2048)
+  coverImageUrl     String?            @db.VarChar(2048)
+  status            PodcastStatus      @default(DRAFT)
+  visibility        ContentVisibility  @default(PUBLIC)
+  isExplicit        Boolean            @default(false)
+  isFeatured        Boolean            @default(false)
+  totalEpisodes     Int                @default(0)
+  publishedAt       DateTime?          @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  deletedAt         DateTime?          @db.Timestamptz(3)
+  organization      CreatorOrganization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  creator           User?              @relation("PodcastCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  episodes          Episode[]
+  feeds             PodcastFeed[]
+  categories        PodcastCategory[]
+  tags              PodcastTag[]
+
+  @@index([status, visibility, publishedAt])
+  @@index([organizationId, status])
+  @@index([createdByUserId, createdAt])
+  @@index([language, status])
+  @@map("podcasts")
+}
+
+model Episode {
+  id                String         @id @default(cuid())
+  podcastId         String
+  guid              String         @db.VarChar(2048)
+  title             String         @db.VarChar(300)
+  slug              String         @db.VarChar(320)
+  description       String?        @db.Text
+  audioUrl          String?        @db.VarChar(2048)
+  audioMimeType     String?        @db.VarChar(160)
+  audioFileSize     BigInt?
+  durationSeconds   Int?
+  imageUrl          String?        @db.VarChar(2048)
+  episodeNumber     Int?
+  seasonNumber      Int?
+  isExplicit        Boolean        @default(false)
+  status            EpisodeStatus  @default(PUBLISHED)
+  publishedAt       DateTime?      @db.Timestamptz(3)
+  sourceUpdatedAt   DateTime?      @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  podcast           Podcast        @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+
+  @@unique([podcastId, guid])
+  @@unique([podcastId, slug])
+  @@index([podcastId, status, publishedAt])
+  @@index([publishedAt])
+  @@map("episodes")
+}
+
+model PodcastFeed {
+  id              String         @id @default(cuid())
+  podcastId       String
+  url             String         @unique @db.VarChar(2048)
+  canonicalUrl    String         @unique @db.VarChar(2048)
+  etag            String?        @db.VarChar(512)
+  lastModified    String?        @db.VarChar(512)
+  lastFetchedAt   DateTime?      @db.Timestamptz(3)
+  lastSuccessAt   DateTime?      @db.Timestamptz(3)
+  nextFetchAt     DateTime?      @db.Timestamptz(3)
+  lastHttpStatus  Int?
+  lastError       String?        @db.VarChar(1000)
+  enabled         Boolean        @default(true)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  podcast         Podcast        @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  syncRuns        FeedSyncRun[]
+
+  @@index([enabled, nextFetchAt])
+  @@map("podcast_feeds")
+}
+
+model PodcastCategory {
+  podcastId  String
+  categoryId String
+  podcast    Podcast  @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([podcastId, categoryId])
+  @@map("podcast_categories")
+}
+
+model PodcastTag {
+  podcastId String
+  tagId     String
+  podcast   Podcast @relation(fields: [podcastId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([podcastId, tagId])
+  @@map("podcast_tags")
+}
+
+model Category {
+  id          String             @id @default(cuid())
+  name        String             @db.VarChar(100)
+  slug        String             @unique @db.VarChar(120)
+  description String?            @db.VarChar(500)
+  parentId    String?
+  sortOrder   Int                @default(0)
+  isActive    Boolean            @default(true)
+  parent      Category?          @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[]         @relation("CategoryTree")
+  podcasts    PodcastCategory[]
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+model Tag {
+  id        String      @id @default(cuid())
+  name      String      @unique @db.VarChar(80)
+  slug      String      @unique @db.VarChar(100)
+  podcasts  PodcastTag[]
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@map("tags")
+}
+
+model FeedSyncRun {
+  id             String         @id @default(cuid())
+  feedId         String
+  status         FeedSyncStatus @default(QUEUED)
+  startedAt      DateTime?      @db.Timestamptz(3)
+  finishedAt     DateTime?      @db.Timestamptz(3)
+  httpStatus     Int?
+  episodesSeen   Int            @default(0)
+  episodesAdded  Int            @default(0)
+  episodesUpdated Int           @default(0)
+  errorMessage   String?        @db.VarChar(2000)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  feed           PodcastFeed    @relation(fields: [feedId], references: [id], onDelete: Cascade)
+
+  @@index([feedId, createdAt])
+  @@index([status, createdAt])
+  @@map("feed_sync_runs")
+}

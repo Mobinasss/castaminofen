@@ -1,0 +1,1 @@
+ALTER TYPE "DirectMessagePrivacy" ADD VALUE IF NOT EXISTS 'FOLLOWERS';
