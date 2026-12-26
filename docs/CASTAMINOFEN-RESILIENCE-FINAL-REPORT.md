@@ -62,11 +62,11 @@ Status: NOT VERIFIED. No real isolated-network runtime test was executed.
 
 ## Offline Build Verification
 
-Status: NOT VERIFIED. A clean build was not executed without global network access.
+Status: NOT VERIFIED. API and web production builds passed, but a cold build with global egress disabled was not executed.
 
 ## Network Isolation Test Results
 
-Status: NOT VERIFIED.
+Status: NOT VERIFIED. Docker Compose configuration validated, but no real container network isolation or egress-block run was performed.
 
 ## Security Results
 
@@ -74,11 +74,11 @@ Status: PARTIALLY COMPLETE. RBAC, validation, audit, secret validation, SSRF pro
 
 ## Performance Results
 
-Status: NOT VERIFIED.
+Status: NOT VERIFIED. No benchmark or load test was executed.
 
 ## Recovery Test Results
 
-Status: NOT VERIFIED.
+Status: NOT VERIFIED. No network recovery drill was executed.
 
 ## Deployment Instructions
 
