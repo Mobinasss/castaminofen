@@ -2,6 +2,37 @@ import { describe, expect, it, vi } from 'vitest';
 import { processCandidate, recordObservation, upsertSourceRun, withCandidateLock } from './pipeline';
 
 describe('discovery pipeline concurrency and retries', () => {
+  it('binds every discovered-podcast insert parameter exactly once', async () => {
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }), release: vi.fn() };
+    const query = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'candidate-1', status: 'DISCOVERED' }] })
+      .mockResolvedValue({ rows: [] });
+    const pool = { connect: vi.fn().mockResolvedValue(client), query };
+
+    await processCandidate(
+      pool as never,
+      { add: vi.fn() } as never,
+      { id: 'source-1', key: 'apple-podcasts', name: 'Apple', providerType: 'APPLE_PODCASTS', enabled: true, configuration: {} } as never,
+      'run-1',
+      {
+        externalId: '123',
+        title: 'Podcast',
+        provider: 'apple-podcasts',
+        feedUrl: 'https://example.com/feed.xml',
+        externalUrl: 'https://podcasts.apple.com/podcast/123',
+        language: 'en'
+      }
+    );
+
+    const insertCall = query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO discovered_podcasts'));
+    expect(insertCall).toBeDefined();
+    const [sql, values] = insertCall as [string, unknown[]];
+    const placeholders = Array.from(sql.matchAll(/\$(\d+)/g), (match) => Number(match[1]));
+    expect(Math.max(...placeholders)).toBe(values.length);
+    expect(values).toHaveLength(13);
+    expect(values[7]).toBe('https://example.com/feed.xml');
+  });
+
   it('upserts source-run state so retries do not violate the unique key', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ id: 'source-run-1' }] });
     await expect(upsertSourceRun({ query } as never, 'run-1', 'source-1')).resolves.toBe('source-run-1');
@@ -106,7 +137,8 @@ describe('discovery pipeline concurrency and retries', () => {
       { externalId: '123', title: 'Podcast', provider: 'apple-podcasts', feedUrl: 'https://example.com/feed.xml' }
     );
     expect(result).toBe('imported');
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(3);
     expect(query.mock.calls[1]?.[0]).toContain('discovery_run_candidates');
+    expect(query.mock.calls[2]?.[0]).toContain('"candidatesFound"');
   });
 });

@@ -100,7 +100,7 @@ async function persistCandidate(pool: Pool, source: DiscoverySourceRow, runId: s
   const result = await pool.query<{ id: string; status: CandidateStatus }>(
     `INSERT INTO discovered_podcasts
       ("id","sourceId","discoveryRunId","title","author","description","websiteUrl","feedUrl","canonicalFeedUrl","imageUrl","externalId","externalUrl","language","status","firstDiscoveredAt","lastDiscoveredAt","createdAt","updatedAt")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,NULL,$8,$9,$10,$11,'DISCOVERED',now(),now(),now(),now())
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'DISCOVERED',now(),now(),now(),now())
      ON CONFLICT ("sourceId","externalId") DO UPDATE SET
        "title"=EXCLUDED."title","author"=EXCLUDED."author","description"=EXCLUDED."description",
        "websiteUrl"=COALESCE(EXCLUDED."websiteUrl",discovered_podcasts."websiteUrl"),"feedUrl"=COALESCE(EXCLUDED."feedUrl",discovered_podcasts."feedUrl"),"canonicalFeedUrl"=COALESCE(EXCLUDED."canonicalFeedUrl",discovered_podcasts."canonicalFeedUrl"),
