@@ -1,7 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const resolveFeedMock = vi.hoisted(() => vi.fn());
+
+vi.mock('./rss-resolver', () => ({
+  resolveFeed: resolveFeedMock,
+  normalizeFeedUrl: (value: string) => value
+}));
+
 import { processCandidate, recordObservation, upsertSourceRun, withCandidateLock } from './pipeline';
 
 describe('discovery pipeline concurrency and retries', () => {
+  beforeEach(() => {
+    resolveFeedMock.mockReset();
+    resolveFeedMock.mockRejectedValue(new Error('Invalid RSS'));
+  });
+
   it('binds every discovered-podcast insert parameter exactly once', async () => {
     const client = { query: vi.fn().mockResolvedValue({ rows: [] }), release: vi.fn() };
     const query = vi.fn()
