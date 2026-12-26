@@ -24,13 +24,13 @@ export class GroupsService {
       take: 31, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: { _count: { select: { members: { where: { status: 'ACTIVE' } }, posts: { where: { deletedAt: null, hiddenAt: null } } } }, members: { where: { userId, status: 'ACTIVE' }, select: { role: true } }, podcast: { select: { id: true, title: true, slug: true, coverImageUrl: true } }, category: { select: { id: true, name: true, slug: true } } }
     });
-    const items = rows.slice(0,30).map((g) => ({ id: g.id, slug: g.slug, name: g.name, description: g.description, visibility: g.visibility, podcastId: g.podcastId, podcast: g.podcast, category: g.category, createdAt: g.createdAt, _count: g._count, isMember: !!g.members.length, myRole: g.members[0]?.role ?? null }));
+    const items = rows.slice(0,30).map((g) => ({ id: g.id, slug: g.slug, name: g.name, description: g.description, coverImageUrl: g.coverImageUrl, visibility: g.visibility, podcastId: g.podcastId, podcast: g.podcast, category: g.category, createdAt: g.createdAt, _count: g._count, isMember: !!g.members.length, myRole: g.members[0]?.role ?? null }));
     const last = items[items.length - 1];
     return { items, nextCursor: rows.length > 30 && last ? Buffer.from(JSON.stringify({ createdAt: last.createdAt.toISOString(), id: last.id })).toString('base64url') : null };
   }
   async mine(userId: string) {
     const rows = await this.db.communityGroup.findMany({ where: { archivedAt: null, members: { some: { userId, status: 'ACTIVE' } } }, orderBy: { updatedAt: 'desc' }, take: 100, include: { _count: { select: { members: { where: { status: 'ACTIVE' } }, posts: { where: { deletedAt: null, hiddenAt: null } } } }, members: { where: { userId }, select: { role: true } }, podcast: { select: { id: true, title: true, slug: true, coverImageUrl: true } }, category: { select: { id: true, name: true, slug: true } } } });
-    return rows.map((g) => ({ id: g.id, slug: g.slug, name: g.name, description: g.description, visibility: g.visibility, podcastId: g.podcastId, podcast: g.podcast, category: g.category, createdAt: g.createdAt, _count: g._count, myRole: g.members[0]?.role }));
+    return rows.map((g) => ({ id: g.id, slug: g.slug, name: g.name, description: g.description, coverImageUrl: g.coverImageUrl, visibility: g.visibility, podcastId: g.podcastId, podcast: g.podcast, category: g.category, createdAt: g.createdAt, _count: g._count, myRole: g.members[0]?.role }));
   }
   async create(userId: string, input: CreateGroupDto) {
     const name = input.name.trim(); if (!name) throw new BadRequestException('Group name is required');
@@ -63,7 +63,7 @@ export class GroupsService {
       this.db.communityGroupMember.count({ where: { groupId, status: 'ACTIVE' } }),
       this.db.communityGroupPost.count({ where: { groupId, deletedAt: null, hiddenAt: null } })
     ]);
-    return { group: { id: group.id, slug: group.slug, name: group.name, description: group.description, rules: group.rules, visibility: group.visibility, podcastId: group.podcastId, category: group.category, createdAt: group.createdAt, updatedAt: group.updatedAt }, membership: membership ?? null, membersCount, postsCount, posts: latestPosts };
+    return { group: { id: group.id, slug: group.slug, name: group.name, description: group.description, rules: group.rules, coverImageUrl: group.coverImageUrl, visibility: group.visibility, podcastId: group.podcastId, category: group.category, createdAt: group.createdAt, updatedAt: group.updatedAt }, membership: membership ?? null, membersCount, postsCount, posts: latestPosts };
   }
   async join(userId: string, groupId: string) {
     return this.db.$transaction(async (tx) => {

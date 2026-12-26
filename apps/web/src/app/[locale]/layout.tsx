@@ -6,6 +6,7 @@ import { routing } from '@/i18n/routing';
 import { ThemeProvider } from '@/components/theme-provider';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 import { AuthSessionBootstrap } from '@/components/auth-session-bootstrap';
+import { GlobalTypography } from '@/components/global-typography';
 import { AppShell } from '@/components/app-shell';
 import '../globals.css';
 
@@ -21,6 +22,6 @@ export default async function LocaleLayout({ children, params }: Readonly<{ chil
   setRequestLocale(locale);
   const messages = await getMessages();
   return <html lang={locale} dir={locale === 'fa' ? 'rtl' : 'ltr'} suppressHydrationWarning>
-    <body><ThemeProvider><NextIntlClientProvider messages={messages}><AppShell locale={locale}>{children}</AppShell></NextIntlClientProvider><ServiceWorkerRegister /><AuthSessionBootstrap /></ThemeProvider></body>
+    <body><ThemeProvider><GlobalTypography/><NextIntlClientProvider messages={messages}><AppShell locale={locale}>{children}</AppShell></NextIntlClientProvider><ServiceWorkerRegister /><AuthSessionBootstrap /></ThemeProvider></body>
   </html>;
 }

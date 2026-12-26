@@ -140,4 +140,82 @@ describe('AdminService delegated section-heading settings', () => {
     await expect(service.updateSetting('delegated-user', 'ui.sectionHeading', { style: 'script-injection' })).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.platformSetting.upsert).not.toHaveBeenCalled();
   });
+
+  it('does not let delegated appearance users enable online-user visibility', async () => {
+    const prisma = {
+      userRole: { findMany: vi.fn().mockResolvedValue([]) },
+      platformSetting: {
+        findUnique: vi.fn()
+          .mockResolvedValueOnce({ value: ['delegated-user'] })
+          .mockResolvedValueOnce({ value: { communityWidgets: { onlineUsers: { enabled: false } } } }),
+        upsert: vi.fn()
+      }
+    };
+    const service = new AdminService(prisma as never);
+
+    await expect(service.updateSetting('delegated-user', 'ui.pageSections', {
+      communityWidgets: { onlineUsers: { enabled: true } }
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.platformSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  it('validates global typography settings and reserves updates for platform administrators', async () => {
+    const settings = Object.fromEntries([
+      ['body', { desktop: 16, mobile: 15 }],
+      ['secondary', { desktop: 13, mobile: 13 }],
+      ['muted', { desktop: 12, mobile: 12 }],
+      ['heading1', { desktop: 44, mobile: 36 }],
+      ['heading2', { desktop: 28, mobile: 24 }],
+      ['heading3', { desktop: 22, mobile: 20 }],
+      ['heading4', { desktop: 18, mobile: 18 }],
+      ['heading5', { desktop: 16, mobile: 16 }],
+      ['heading6', { desktop: 14, mobile: 14 }],
+      ['button', { desktop: 14, mobile: 14 }],
+      ['menu', { desktop: 13, mobile: 13 }],
+      ['submenu', { desktop: 12, mobile: 12 }],
+      ['formLabel', { desktop: 13, mobile: 13 }],
+      ['placeholder', { desktop: 13, mobile: 13 }],
+      ['input', { desktop: 14, mobile: 16 }],
+      ['textarea', { desktop: 14, mobile: 16 }],
+      ['card', { desktop: 14, mobile: 14 }],
+      ['cardTitle', { desktop: 18, mobile: 17 }],
+      ['cardDescription', { desktop: 13, mobile: 13 }],
+      ['discussionTitle', { desktop: 18, mobile: 17 }],
+      ['post', { desktop: 15, mobile: 15 }],
+      ['comment', { desktop: 14, mobile: 14 }],
+      ['profileInfo', { desktop: 13, mobile: 13 }],
+      ['contentTitle', { desktop: 32, mobile: 25 }],
+      ['contentDescription', { desktop: 16, mobile: 15 }],
+      ['playerControl', { desktop: 13, mobile: 13 }],
+      ['notification', { desktop: 13, mobile: 13 }],
+      ['tooltip', { desktop: 12, mobile: 12 }],
+      ['adminTable', { desktop: 13, mobile: 13 }],
+      ['adminForm', { desktop: 13, mobile: 14 }],
+      ['adminPanel', { desktop: 14, mobile: 14 }],
+      ['footer', { desktop: 12, mobile: 12 }]
+    ]);
+    const adminPrisma = {
+      userRole: { findMany: vi.fn().mockResolvedValue([{ role: { key: 'PLATFORM_ADMIN' } }]) },
+      platformSetting: { upsert: vi.fn().mockResolvedValue({ key: 'ui.typography', value: settings }) },
+      auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit-1' }) }
+    };
+    const adminService = new AdminService(adminPrisma as never);
+    await expect(adminService.updateSetting('platform-admin', 'ui.typography', settings)).resolves.toMatchObject({
+      key: 'ui.typography',
+      value: settings
+    });
+    await expect(adminService.updateSetting('platform-admin', 'ui.typography', {
+      ...settings,
+      input: { desktop: 14, mobile: 15 }
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(adminPrisma.platformSetting.upsert).toHaveBeenCalledOnce();
+
+    const delegatedPrisma = {
+      userRole: { findMany: vi.fn().mockResolvedValue([]) },
+      platformSetting: { findUnique: vi.fn().mockResolvedValue({ value: ['delegated-user'] }), upsert: vi.fn() }
+    };
+    const delegatedService = new AdminService(delegatedPrisma as never);
+    await expect(delegatedService.updateSetting('delegated-user', 'ui.typography', settings)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(delegatedPrisma.platformSetting.upsert).not.toHaveBeenCalled();
+  });
 });

@@ -15,7 +15,8 @@
     "db:status": "prisma migrate status",
     "test:watch": "vitest --config vitest.config.ts",
     "admin:bootstrap": "tsx scripts/seed-super-admin.ts",
-    "discovery:seed": "tsx scripts/seed-discovery-sources.ts"
+    "discovery:seed": "tsx scripts/seed-discovery-sources.ts",
+    "community:seed": "tsx scripts/seed-community-content.ts"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",

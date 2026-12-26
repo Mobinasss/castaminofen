@@ -9,6 +9,8 @@ import { ProfileEditor } from '@/components/profile-editor';
 import { Pagination } from '@castaminofen/ui';
 import { useTranslations } from 'next-intl';
 import { PersianPodcastDiscoveryCenter } from '@/components/persian-podcast-discovery-center';
+import { TypographySettingsPanel } from '@/components/typography-settings-panel';
+import { defaultTypographySettings, normalizeTypographySettings, type TypographySettings } from '@/lib/typography';
 
 type Locale = 'fa' | 'en';
 type Section = 'overview' | 'discovery' | 'users' | 'podcastAccounts' | 'podcasts' | 'episodes' | 'reports' | 'audit' | 'account' | 'navigation' | 'appearance';
@@ -29,7 +31,7 @@ type PageSectionRule = { enabled: boolean; pages: string[]; position: 'top' | 'a
 type CommunityWidgetRule = { enabled: boolean; pages: string[]; position: 'top' | 'after-hero' | 'bottom'; limit: number; cardStyle: 'compact' | 'comfortable' | 'detailed' };
 type PageSectionSettings = { ranking: PageSectionRule; latest: PageSectionRule; latestLimit: number; latestIntervalMs: number; autoRotate: boolean; communityWidgets: { onlineUsers: CommunityWidgetRule; activeUsers: CommunityWidgetRule; recentDiscussions: CommunityWidgetRule } };
 const PAGE_SECTION_PAGES: [string,string,string][] = [['home','خانه','Home'],['explore','کاوش','Explore'],['library','کتابخانه','Library'],['profile','پروفایل','Profile'],['community','جامعه','Community'],['groups','گروه‌ها','Groups'],['messages','پیام‌ها','Messages'],['dashboard','داشبورد','Dashboard'],['studio','استودیو','Studio'],['search','جستجو','Search'],['podcasts','صفحات پادکست','Podcast pages'],['episodes','صفحات قسمت‌ها','Episode pages'],['playlists','فهرست‌های پخش','Playlist pages'],['creators','صفحات سازندگان','Creator pages']];
-const DEFAULT_PAGE_SECTIONS: PageSectionSettings = { ranking: { enabled: true, pages: ['home'], position: 'after-hero' }, latest: { enabled: false, pages: ['home'], position: 'bottom' }, latestLimit: 10, latestIntervalMs: 6000, autoRotate: false, communityWidgets: { onlineUsers: { enabled: true, pages: ['community'], position: 'top', limit: 8, cardStyle: 'compact' }, activeUsers: { enabled: true, pages: ['explore'], position: 'bottom', limit: 8, cardStyle: 'compact' }, recentDiscussions: { enabled: true, pages: ['community'], position: 'bottom', limit: 6, cardStyle: 'comfortable' } } };
+const DEFAULT_PAGE_SECTIONS: PageSectionSettings = { ranking: { enabled: true, pages: ['home'], position: 'after-hero' }, latest: { enabled: false, pages: ['home'], position: 'bottom' }, latestLimit: 10, latestIntervalMs: 6000, autoRotate: false, communityWidgets: { onlineUsers: { enabled: false, pages: ['community'], position: 'top', limit: 8, cardStyle: 'compact' }, activeUsers: { enabled: true, pages: ['explore'], position: 'bottom', limit: 8, cardStyle: 'compact' }, recentDiscussions: { enabled: true, pages: ['community'], position: 'bottom', limit: 6, cardStyle: 'comfortable' } } };
 type AppearanceAccess = { userIds: string[]; users: { id: string; email: string; profile: { displayName: string } | null }[] };
 type Overview = { counts: { users: number; activeUsers: number; podcasts: number; publishedPodcasts: number; episodes: number; publishedEpisodes: number; pendingReports: number; organizations: number }; recentUsers: { id: string; email: string; status: string; createdAt: string; profile?: { displayName: string } | null }[] };
 type UserRow = { id: string; email: string; status: string; createdAt: string; profile?: { displayName: string; handle: string | null } | null };
@@ -68,6 +70,8 @@ export function AdminConsole({ locale }: { locale: Locale }) {
   const [homeHeroPodcastSearch, setHomeHeroPodcastSearch] = useState('');
   const [sectionHeadingStyle, setSectionHeadingStyle] = useState<SectionHeadingStyle>('minimal');
   const [pageSectionSettings, setPageSectionSettings] = useState<PageSectionSettings>(DEFAULT_PAGE_SECTIONS);
+  const [typographySettings, setTypographySettings] = useState<TypographySettings>(defaultTypographySettings);
+  const [savedTypographySettings, setSavedTypographySettings] = useState<TypographySettings>(defaultTypographySettings);
   const [appearanceAccess, setAppearanceAccess] = useState<AppearanceAccess>({ userIds: [], users: [] });
   const [appearanceUserSearch, setAppearanceUserSearch] = useState('');
   const [navigationSaving, setNavigationSaving] = useState(false);
@@ -175,6 +179,9 @@ export function AdminConsole({ locale }: { locale: Locale }) {
         });
         else setPageSectionSettings(DEFAULT_PAGE_SECTIONS);
         const savedStyle = settings.find((item) => item.key === 'ui.sectionHeading')?.value;
+        const savedTypography = normalizeTypographySettings(settings.find((item) => item.key === 'ui.typography')?.value);
+        setTypographySettings(savedTypography);
+        setSavedTypographySettings(savedTypography);
         if (savedStyle && typeof savedStyle === 'object' && !Array.isArray(savedStyle) && 'style' in savedStyle) {
           const candidate = (savedStyle as { style?: unknown }).style;
           setSectionHeadingStyle(['minimal', 'underline', 'glass', 'editorial', 'marker'].includes(String(candidate)) ? candidate as SectionHeadingStyle : 'minimal');
@@ -243,8 +250,11 @@ export function AdminConsole({ locale }: { locale: Locale }) {
     try {
       await authenticatedRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify({ key: 'ui.sectionHeading', value: { style: sectionHeadingStyle } }) });
       await authenticatedRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify({ key: 'ui.pageSections', value: pageSectionSettings }) });
+      await authenticatedRequest('/admin/settings', { method: 'PATCH', body: JSON.stringify({ key: 'ui.typography', value: typographySettings }) });
       window.dispatchEvent(new CustomEvent('castaminofen:section-heading-style', { detail: sectionHeadingStyle }));
-      setNotice(fa ? 'استایل تیتر بخش‌ها ذخیره شد.' : 'Section heading style saved.');
+      window.dispatchEvent(new CustomEvent('castaminofen:typography-settings', { detail: typographySettings }));
+      setSavedTypographySettings(typographySettings);
+      setNotice(fa ? 'تنظیمات ظاهری و تایپوگرافی ذخیره شد.' : 'Appearance and typography settings saved.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : (fa ? 'ذخیره تنظیمات انجام نشد.' : 'Could not save appearance settings.')); }
     finally { setNavigationSaving(false); }
   }
@@ -353,6 +363,7 @@ export function AdminConsole({ locale }: { locale: Locale }) {
           {sectionHeadingStyle === style ? <em>{fa ? 'انتخاب شده' : 'Selected'}</em> : null}
         </label>)}
       </div>
+      <TypographySettingsPanel fa={fa} settings={typographySettings} onChange={setTypographySettings} onCancel={() => setTypographySettings(savedTypographySettings)}/>
       <div className="admin-page-sections-settings">
         <div className="admin-panel-title"><div><span className="admin-kicker">PAGE BUILDER / REUSABLE RAILS</span><h3>{fa ? 'مدیریت ریل‌های قابل‌جایگذاری' : 'Configurable page rails'}</h3></div></div>
         <p className="admin-empty">{fa ? 'رتبه‌بندی پادکست‌ها و تازه‌منتشرشده‌ها را مستقل فعال کنید، صفحات مقصد را انتخاب کنید و محل قرارگیری هر ریل را مشخص کنید. این تنظیمات روی صفحات فارسی و انگلیسی اعمال می‌شود.' : 'Enable each rail independently, choose destination pages and placement. These settings apply to both locales.'}</p>
@@ -367,7 +378,7 @@ export function AdminConsole({ locale }: { locale: Locale }) {
         })}
         <div className="admin-navigation-group"><h4>{fa ? 'تنظیمات اسلایدر تازه منتشرشده‌ها' : 'Recently released slider behavior'}</h4><div className="discovery-admin-fields"><label>{fa ? 'تعداد قسمت‌ها (۴ تا ۲۰)' : 'Episode count (4–20)'}<input type="number" min={4} max={20} value={pageSectionSettings.latestLimit} onChange={(event) => setPageSectionSettings((current) => ({ ...current, latestLimit: Math.max(4, Math.min(20, Number(event.target.value) || 10)) }))}/></label><label>{fa ? 'فاصله چرخش (میلی‌ثانیه)' : 'Rotation interval (ms)'}<input type="number" min={3000} max={20000} step={500} value={pageSectionSettings.latestIntervalMs} onChange={(event) => setPageSectionSettings((current) => ({ ...current, latestIntervalMs: Math.max(3000, Math.min(20000, Number(event.target.value) || 6000)) }))}/></label></div><div className="admin-navigation-options"><label><input type="checkbox" checked={pageSectionSettings.autoRotate} onChange={(event) => setPageSectionSettings((current) => ({ ...current, autoRotate: event.target.checked }))}/><span>{fa ? 'چرخش خودکار اسلایدر تازه‌منتشرشده‌ها' : 'Auto-rotate recent releases slider'}</span></label></div></div>
         <div className="admin-navigation-group admin-community-widget-settings"><div><h4>{fa ? 'مدیریت ویجت‌های جامعه و کاربران' : 'Community and listener widgets'}</h4><p>{fa ? 'هر فهرست را فعال کنید، تعداد کارت‌ها، نوع نمایش و صفحه/محل قرارگیری را جداگانه انتخاب کنید.' : 'Enable each list and configure card count, card density, destination pages and placement independently.'}</p></div>
-          {([['onlineUsers', fa ? 'کاربران آنلاین' : 'Online users', fa ? 'کاربرانی که در ۵ دقیقه اخیر فعال بوده‌اند' : 'Members active in the last 5 minutes'], ['activeUsers', fa ? 'کاربران فعال' : 'Active users', fa ? 'کاربرانی که در ۳۰ روز اخیر فعالیت داشته‌اند' : 'Members active in the last 30 days'], ['recentDiscussions', fa ? 'بحث‌های جدید' : 'Recent discussions', fa ? 'آخرین موضوعات گفت‌وگو در اپیزودهای عمومی' : 'Latest topics from public episode discussions']] as [keyof PageSectionSettings['communityWidgets'], string, string][]).map(([key, title, description]) => {
+          {([['onlineUsers', fa ? 'کاربران آنلاین' : 'Online users', fa ? 'کاربران فعال در پنج دقیقهٔ اخیر؛ نمایش به‌صورت پیش‌فرض خاموش است.' : 'Members active in the last five minutes; off by default.'], ['activeUsers', fa ? 'کاربران فعال' : 'Active users', fa ? 'کاربرانی که در ۳۰ روز اخیر فعالیت داشته‌اند' : 'Members active in the last 30 days'], ['recentDiscussions', fa ? 'بحث‌های جدید' : 'Recent discussions', fa ? 'آخرین موضوعات گفت‌وگو در اپیزودهای عمومی' : 'Latest topics from public episode discussions']] as [keyof PageSectionSettings['communityWidgets'], string, string][]).map(([key, title, description]) => {
             const item = pageSectionSettings.communityWidgets[key];
             return <div className="admin-page-section-card" key={key}><div className="admin-page-section-card__heading"><div><h4>{title}</h4><p>{description}</p></div><label className="admin-page-section-enable"><input type="checkbox" checked={item.enabled} onChange={(event) => setPageSectionSettings((current) => ({ ...current, communityWidgets: { ...current.communityWidgets, [key]: { ...current.communityWidgets[key], enabled: event.target.checked } } }))}/><span>{fa ? 'فعال' : 'Enabled'}</span></label></div>
               <div className="admin-page-section-pages"><b>{fa ? 'صفحات نمایش' : 'Display pages'}</b><div className="admin-navigation-options">{(['home','explore','community'] as const).map((pageKey) => <label key={pageKey}><input type="checkbox" checked={item.pages.includes(pageKey)} onChange={() => toggleCommunityWidgetPage(key, pageKey)}/><span>{pageKey === 'home' ? (fa ? 'خانه' : 'Home') : pageKey === 'explore' ? (fa ? 'کاوش' : 'Explore') : (fa ? 'جامعه' : 'Community')}</span></label>)}</div></div>

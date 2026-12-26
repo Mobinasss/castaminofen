@@ -54,6 +54,49 @@ describe('CatalogService section heading appearance settings', () => {
   });
 });
 
+describe('CatalogService online-user visibility', () => {
+  it('defaults online-user visibility to off and skips its presence query', async () => {
+    const accountSession = { findMany: vi.fn().mockResolvedValue([]) };
+    const prisma = {
+      platformSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+      accountSession,
+      episodeDiscussion: { findMany: vi.fn().mockResolvedValue([]) }
+    };
+    const service = new CatalogService(prisma as never);
+    vi.spyOn(service, 'mostListenedPodcasts').mockResolvedValue([]);
+    vi.spyOn(service, 'latestEpisodes').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, limit: 10, total: 0, pages: 0 }
+    });
+
+    const result = await service.pageSections();
+
+    expect(result.settings.communityWidgets.onlineUsers.enabled).toBe(false);
+    expect(result.communityWidgets.onlineUsers).toEqual([]);
+    expect(accountSession.findMany.mock.calls.some(([query]) => 'revokedAt' in (query as object))).toBe(false);
+  });
+});
+
+describe('CatalogService typography settings', () => {
+  it('serves safe persisted desktop and mobile typography values with defaults', async () => {
+    const prisma = {
+      platformSetting: {
+        findUnique: vi.fn().mockResolvedValue({
+          value: { body: { desktop: 18, mobile: 15 }, input: { desktop: 14, mobile: 13 } }
+        })
+      }
+    };
+    const service = new CatalogService(prisma as never);
+
+    await expect(service.typographySettings()).resolves.toMatchObject({
+      body: { desktop: 18, mobile: 15 },
+      input: { desktop: 14, mobile: 16 },
+      heading1: { desktop: 44, mobile: 36 }
+    });
+  });
+});
+
+
 describe('CatalogService creator studio', () => {
   it('serializes Studio episode file sizes as numbers instead of BigInt', async () => {
     const prisma = {

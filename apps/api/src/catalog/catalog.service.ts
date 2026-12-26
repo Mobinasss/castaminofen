@@ -4,6 +4,7 @@ import { AvatarStorageService } from '../social/avatar-storage.service';
 import type { Prisma } from '../generated/prisma/client';
 import type { CreateEpisodeDto, CreatePodcastDto, UpdatePodcastDto } from './catalog.dto';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { DEFAULT_TYPOGRAPHY_SETTINGS, normalizeTypographySettings } from './typography-settings';
 
 const publicPodcastWhere = { status: 'PUBLISHED' as const, visibility: 'PUBLIC' as const, deletedAt: null };
 
@@ -77,6 +78,14 @@ export class CatalogService {
     };
   }
 
+  async typographySettings() {
+    const setting = await this.prisma.platformSetting.findUnique({
+      where: { key: 'ui.typography' },
+      select: { value: true }
+    });
+    return normalizeTypographySettings(setting?.value ?? DEFAULT_TYPOGRAPHY_SETTINGS);
+  }
+
   /** تنظیمات عمومی ریل‌های قابل‌جایگذاری در صفحات به همراه محتوای منتشرشده. */
   async pageSections() {
     const setting = await this.prisma.platformSetting.findUnique({ where: { key: 'ui.pageSections' }, select: { value: true } });
@@ -102,7 +111,7 @@ export class CatalogService {
       return { enabled: typeof item.enabled === 'boolean' ? item.enabled : defaults.enabled, pages, position, limit: typeof item.limit === 'number' ? Math.max(3, Math.min(20, Math.floor(item.limit))) : defaults.limit, cardStyle };
     };
     const communityWidgets = {
-      onlineUsers: widgetRule('onlineUsers', { enabled: true, pages: ['community'], position: 'top', limit: 8, cardStyle: 'compact' }),
+      onlineUsers: widgetRule('onlineUsers', { enabled: false, pages: ['community'], position: 'top', limit: 8, cardStyle: 'compact' }),
       activeUsers: widgetRule('activeUsers', { enabled: true, pages: ['explore'], position: 'bottom', limit: 8, cardStyle: 'compact' }),
       recentDiscussions: widgetRule('recentDiscussions', { enabled: true, pages: ['community'], position: 'bottom', limit: 6, cardStyle: 'comfortable' })
     };

@@ -1302,6 +1302,7 @@ model CommunityGroup {
   name        String                   @db.VarChar(100)
   description String?                  @db.VarChar(1000)
   rules       String?                  @db.VarChar(5000)
+  coverImageUrl String?                @db.VarChar(2048)
   visibility  CommunityGroupVisibility @default(PUBLIC)
   ownerId     String
   podcastId   String?

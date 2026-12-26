@@ -22,6 +22,7 @@ export class CatalogController {
   @Get('categories') categories() { return this.catalog.listCategories(); }
   @Get('search') searchAll(@Query('q') q = '') { return this.catalog.searchAll(q); }
   @Get('ui/navigation') uiNavigation() { return this.catalog.uiNavigation(); }
+  @Get('ui/typography') typographySettings() { return this.catalog.typographySettings(); }
   @Get('home-hero') homeHero() { return this.catalog.homeHero(); }
   @Get('page-sections') pageSections() { return this.catalog.pageSections(); }
   @Get('episodes/latest') latest(@Query('page',new DefaultValuePipe(1),ParseIntPipe) page=1,@Query('limit',new DefaultValuePipe(20),ParseIntPipe) limit=20){return this.catalog.latestEpisodes(page,limit);}

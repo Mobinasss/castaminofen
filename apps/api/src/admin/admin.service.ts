@@ -2,6 +2,7 @@ import { Inject, BadRequestException, ForbiddenException, Injectable, NotFoundEx
 import { argon2id, hash } from 'argon2';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { validateTypographySettings } from '../catalog/typography-settings';
 
 @Injectable()
 export class AdminService {
@@ -316,11 +317,34 @@ export class AdminService {
       const grant = await this.prisma.platformSetting.findUnique({ where: { key: 'ui.sectionHeadingAccess' }, select: { value: true } });
       const allowedUserIds = Array.isArray(grant?.value) ? grant.value.filter((id): id is string => typeof id === 'string') : [];
       if (!['ui.sectionHeading', 'ui.pageSections'].includes(key) || !allowedUserIds.includes(actorId)) throw new ForbiddenException('You cannot update this platform setting');
-    } else if (roles.has('PLATFORM_ADMIN') && !roles.has('SUPER_ADMIN') && !['ui.sectionHeading', 'ui.pageSections'].includes(key)) {
+    } else if (roles.has('PLATFORM_ADMIN') && !roles.has('SUPER_ADMIN') && !['ui.sectionHeading', 'ui.pageSections', 'ui.typography'].includes(key)) {
       throw new ForbiddenException('Platform administrators can only update appearance settings');
     }
+    if (key === 'ui.typography') value = validateTypographySettings(value);
     if (key === 'ui.pageSections') {
       const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+      if (!roles.has('SUPER_ADMIN') && !roles.has('PLATFORM_ADMIN')) {
+        const widgets = record.communityWidgets && typeof record.communityWidgets === 'object' && !Array.isArray(record.communityWidgets)
+          ? record.communityWidgets as Record<string, unknown>
+          : {};
+        const onlineUsers = widgets.onlineUsers && typeof widgets.onlineUsers === 'object' && !Array.isArray(widgets.onlineUsers)
+          ? widgets.onlineUsers as Record<string, unknown>
+          : {};
+        const current = await this.prisma.platformSetting.findUnique({ where: { key }, select: { value: true } });
+        const currentValue = current?.value && typeof current.value === 'object' && !Array.isArray(current.value)
+          ? current.value as Record<string, unknown>
+          : {};
+        const currentWidgets = currentValue.communityWidgets && typeof currentValue.communityWidgets === 'object' && !Array.isArray(currentValue.communityWidgets)
+          ? currentValue.communityWidgets as Record<string, unknown>
+          : {};
+        const currentOnlineUsers = currentWidgets.onlineUsers && typeof currentWidgets.onlineUsers === 'object' && !Array.isArray(currentWidgets.onlineUsers)
+          ? currentWidgets.onlineUsers as Record<string, unknown>
+          : {};
+        const currentEnabled = typeof currentOnlineUsers.enabled === 'boolean' ? currentOnlineUsers.enabled : false;
+        if (typeof onlineUsers.enabled !== 'boolean' || onlineUsers.enabled !== currentEnabled) {
+          throw new ForbiddenException('Only a platform administrator can change online user visibility');
+        }
+      }
       const allowedPages = new Set(['home','explore','library','profile','community','groups','messages','dashboard','studio','search','podcasts','episodes','playlists','creators']);
       const normalizeSection = (input: unknown, defaultPosition: 'top'|'after-hero'|'bottom') => {
         const item = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
