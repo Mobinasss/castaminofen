@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { buildDiscoveryQuery, PersianPodcastDiscoveryCenter } from './persian-podcast-discovery-center';
+import { buildDiscoveryQuery, estimateDiscoveryProgress, PersianPodcastDiscoveryCenter } from './persian-podcast-discovery-center';
 
 describe('PersianPodcastDiscoveryCenter', () => {
   it('renders the Persian RTL discovery center shell', () => {
@@ -29,5 +29,17 @@ describe('PersianPodcastDiscoveryCenter', () => {
       status: 'REVIEW',
       classification: 'DEFINITE_PERSIAN'
     })).toBe('page=2&pageSize=50&q=%D9%81%D8%A7%D8%B1%D8%B3%DB%8C&status=REVIEW&classification=DEFINITE_PERSIAN');
+  });
+
+  it('shows queued, active, and completed discovery progress without exceeding 100 percent', () => {
+    const source = {
+      id: 'source-1', key: 'shenoto', name: 'Shenoto', providerType: 'SHENOTO', enabled: true,
+      configuration: { limit: 10, maxPages: 2 },
+      _count: { candidates: 0, sourceRuns: 0 }
+    };
+    expect(estimateDiscoveryProgress('QUEUED', 0, source)).toBe(0);
+    expect(estimateDiscoveryProgress('RUNNING', 10, source)).toBe(50);
+    expect(estimateDiscoveryProgress('RUNNING', 100, source)).toBe(95);
+    expect(estimateDiscoveryProgress('SUCCEEDED', 0, source)).toBe(100);
   });
 });

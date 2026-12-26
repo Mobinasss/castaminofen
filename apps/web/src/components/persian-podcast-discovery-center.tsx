@@ -7,7 +7,8 @@ import { Pagination } from '@castaminofen/ui';
 type Locale = 'fa' | 'en';
 type Tab = 'overview' | 'sources' | 'candidates' | 'review' | 'duplicates' | 'runs' | 'analytics' | 'feeds';
 type Candidate = {
-  id: string; title: string; author?: string | null; feedUrl?: string | null; imageUrl?: string | null;
+  id: string; title: string; author?: string | null; feedUrl?: string | null; canonicalFeedUrl?: string | null;
+  podcastId?: string | null; imageUrl?: string | null;
   languageScore?: number | null; languageClassification?: string | null; lastError?: string | null; status: string;
   lastDiscoveredAt: string; source?: { key: string; name: string };
 };
@@ -23,6 +24,27 @@ type Source = {
   _count: { candidates: number; sourceRuns: number };
 };
 type SourcePerformance = { key: string; name: string; _count: { candidates: number; sourceRuns: number } };
+type MergeTarget = { id: string; title: string; slug: string; author: string | null };
+type ActiveRun = { id: string; sourceId: string; sourceName: string; status: string; candidatesFound: number; progress: number; errorMessage?: string | null };
+
+export function estimateDiscoveryProgress(status: string, candidatesFound: number, source: Source): number {
+  if (status === 'SUCCEEDED' || status === 'FAILED' || status === 'CANCELLED') return 100;
+  if (status === 'QUEUED') return 0;
+  const config = source.configuration;
+  const numberSetting = (key: string, fallback: number, minimum: number, maximum: number) => {
+    const value = Number(config[key]);
+    return Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, Math.floor(value))) : fallback;
+  };
+  const configuredTerms = Array.isArray(config.terms)
+    ? config.terms.filter((term): term is string => typeof term === 'string' && term.trim().length > 0).length
+    : 0;
+  const catalogCrawler = source.providerType === 'SHENOTO' || source.providerType === 'DOTCAST';
+  const searchTemplate = config.searchUrlTemplate;
+  const terms = configuredTerms || (catalogCrawler && !searchTemplate ? 1 : 3);
+  const expectedCandidates = numberSetting('limit', 50, 1, 200) *
+    numberSetting('maxPages', 3, 1, 10) * terms;
+  return Math.min(95, Math.max(5, Math.round(5 + (Math.max(0, candidatesFound) / expectedCandidates) * 90)));
+}
 
 export function buildDiscoveryQuery({
   page,
@@ -65,6 +87,14 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
   const [manualUrl, setManualUrl] = useState('');
   const [sourceHistory, setSourceHistory] = useState<Array<Record<string, unknown>>>([]);
+  const [activeRun, setActiveRun] = useState<ActiveRun | null>(null);
+  const [candidateActionId, setCandidateActionId] = useState('');
+  const [mergeCandidate, setMergeCandidate] = useState<Candidate | null>(null);
+  const [mergeQuery, setMergeQuery] = useState('');
+  const [mergeTargets, setMergeTargets] = useState<MergeTarget[]>([]);
+  const [selectedMergeTarget, setSelectedMergeTarget] = useState<MergeTarget | null>(null);
+  const [mergeLoading, setMergeLoading] = useState(false);
+  const [mergeSubmitting, setMergeSubmitting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -101,6 +131,62 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!activeRun?.id || (activeRun.status !== 'QUEUED' && activeRun.status !== 'RUNNING')) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const run = await authenticatedRequest<{ id: string; status: string; candidatesFound: number; errorMessage?: string | null }>(`/discovery/runs/${activeRun.id}/progress`);
+        if (cancelled) return;
+        const progress = estimateDiscoveryProgress(run.status, run.candidatesFound, sources.find((source) => source.id === activeRun.sourceId) ?? {
+          id: activeRun.sourceId, key: '', name: activeRun.sourceName, providerType: '', enabled: true,
+          configuration: {}, _count: { candidates: 0, sourceRuns: 0 }
+        });
+        setActiveRun((current) => current?.id === run.id
+          ? {
+            ...current,
+            status: run.status,
+            candidatesFound: run.candidatesFound,
+            progress,
+            ...(run.errorMessage !== undefined ? { errorMessage: run.errorMessage } : {})
+          }
+          : current);
+        if (run.status === 'SUCCEEDED' || run.status === 'FAILED' || run.status === 'CANCELLED') {
+          void load();
+          return;
+        }
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : (fa ? 'وضعیت اجرا دریافت نشد.' : 'Could not refresh run status.'));
+      }
+      if (!cancelled) timer = setTimeout(() => void poll(), 1200);
+    };
+    timer = setTimeout(() => void poll(), 700);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [activeRun?.id, activeRun?.sourceId, activeRun?.sourceName, activeRun?.status, fa, load, sources]);
+
+  useEffect(() => {
+    if (!mergeCandidate || mergeQuery.trim().length < 2) {
+      setMergeTargets([]);
+      setMergeLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setMergeLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: mergeQuery.trim() });
+        const targets = await authenticatedRequest<MergeTarget[]>(`/discovery/podcasts/search?${params}`);
+        if (!cancelled) setMergeTargets(targets);
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : (fa ? 'جستجوی پادکست‌ها ناموفق بود.' : 'Podcast search failed.'));
+      } finally {
+        if (!cancelled) setMergeLoading(false);
+      }
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [mergeCandidate, mergeQuery, fa]);
+
   async function action(operation: () => Promise<unknown>) {
     setError('');
     try { await operation(); await load(); }
@@ -109,6 +195,27 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
 
   async function selectCandidate(id: string) {
     setSelected(await authenticatedRequest<Record<string, unknown>>(`/discovery/candidates/${id}`));
+  }
+
+  async function runSource(source: Source) {
+    setError('');
+    setActiveRun({ id: '', sourceId: source.id, sourceName: source.name, status: 'QUEUED', candidatesFound: 0, progress: 0 });
+    try {
+      const run = await authenticatedRequest<{ id: string; status: string; candidatesFound: number }>(`/discovery/sources/${source.id}/run`, { method: 'POST' });
+      setActiveRun({
+        id: run.id, sourceId: source.id, sourceName: source.name, status: run.status,
+        candidatesFound: run.candidatesFound, progress: estimateDiscoveryProgress(run.status, run.candidatesFound, source)
+      });
+    } catch (cause) {
+      setActiveRun(null);
+      setError(cause instanceof Error ? cause.message : (fa ? 'اجرای منبع آغاز نشد.' : 'Could not start discovery.'));
+    }
+  }
+
+  async function candidateAction(id: string, operation: () => Promise<unknown>) {
+    setCandidateActionId(id);
+    try { await action(operation); }
+    finally { setCandidateActionId(''); }
   }
 
   const tabs: [Tab, string][] = [
@@ -157,7 +264,7 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       <p className="admin-empty">{fa
         ? 'شنوتو و دات‌کست از صفحات عمومی کاتالوگ و کانال‌ها/پادکست‌ها کاندیدا استخراج می‌کنند. لینک RSS/Atom فقط پس از اعتبارسنجی وارد همگام‌سازی می‌شود؛ موارد بدون فید معتبر در صف بررسی دستی باقی می‌مانند. برای افزودن صفحات مشخص یا تنظیم الگوی جستجوی مستند، پیکربندی JSON منبع را ویرایش کنید.'
         : 'Shenoto and Dotcast discover candidates from public catalog and show pages. RSS/Atom links enter synchronization only after validation; listings without a valid feed remain in manual review. Configure explicit page URLs or a documented search template in the source JSON.'}</p>      {sources.map((source) => <div className="admin-row" key={source.id}><span><b>{source.name}</b><small>{source.providerType} · {source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source.enabled ? (fa ? 'فعال' : 'Enabled') : (fa ? 'غیرفعال' : 'Disabled')}</small>{source.lastError && <small>{source.lastError}</small>}</span><span className="admin-actions">
-        <button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/sources/${source.id}/run`, { method: 'POST' }))}>{fa ? 'اجرای اکنون' : 'Run now'}</button>
+        <button type="button" disabled={activeRun?.status === 'QUEUED' || activeRun?.status === 'RUNNING'} onClick={() => void runSource(source)}>{fa ? 'اجرای اکنون' : 'Run now'}</button>
         <button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !source.enabled }) }))}>{source.enabled ? (fa ? 'غیرفعال‌سازی' : 'Disable') : (fa ? 'فعال‌سازی' : 'Enable')}</button>
         <button type="button" onClick={() => {
           const raw = window.prompt(fa ? 'تنظیمات JSON منبع' : 'Source JSON configuration', JSON.stringify(source.configuration, null, 2));
@@ -174,16 +281,22 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       </span></div>)}
       {!sources.length && !loading && <p className="admin-empty">{fa ? 'منبعی تعریف نشده است.' : 'No discovery sources.'}</p>}
       {sourceHistory.map((item, index) => <div className="admin-row" key={String(item.id ?? index)}><span><b>{String(item.status ?? '')}</b><small>{String(item.startedAt ?? '')} · {String(item.candidatesFound ?? 0)} candidates</small></span></div>)}
+      {activeRun && <div className="discovery-run-progress" role="status" aria-live="polite">
+        <div><b>{activeRun.sourceName}</b><span>{activeRun.status} · {activeRun.progress}%</span></div>
+        <progress value={activeRun.progress} max={100} aria-label={fa ? 'پیشرفت اجرای کشف' : 'Discovery run progress'} />
+        <small>{activeRun.candidatesFound} {fa ? 'کاندیدا پردازش شده' : 'candidates processed'}{activeRun.status === 'RUNNING' ? (fa ? ' · درصد تقریبی' : ' · estimated progress') : ''}</small>
+        {activeRun.errorMessage && <small className="admin-error">{activeRun.errorMessage}</small>}
+      </div>}
     </>}
 
     {(tab === 'candidates' || tab === 'review' || tab === 'duplicates') && <>
       {tab !== 'duplicates' && <div className="admin-row"><input className="admin-search" value={q} onChange={(event) => { setQ(event.target.value); setPage(1); }} placeholder={fa ? 'جستجو...' : 'Search…'} />
         <select className="admin-search" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">{fa ? 'همه وضعیت‌ها' : 'All statuses'}</option><option value="REVIEW">REVIEW</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="DUPLICATE">DUPLICATE</option></select>
         <select className="admin-search" value={classification} onChange={(event) => { setClassification(event.target.value); setPage(1); }}><option value="">{fa ? 'همه طبقه‌ها' : 'All classifications'}</option><option value="DEFINITE_PERSIAN">DEFINITE_PERSIAN</option><option value="LIKELY_PERSIAN">LIKELY_PERSIAN</option><option value="UNCERTAIN">UNCERTAIN</option></select></div>}
-      {candidates.map((candidate) => <div className="admin-row" key={candidate.id}><span><b>{candidate.title}</b><small>{candidate.author ?? ''} · {candidate.source?.name ?? candidate.source?.key ?? ''} · {candidate.languageClassification ?? '—'} · {candidate.languageScore ?? '—'} · {candidate.status}</small><small>{candidate.feedUrl ?? ''}</small>{candidate.lastError && <small>{candidate.lastError}</small>}</span><span className="admin-actions">
+      {candidates.map((candidate) => <div className="admin-row" key={candidate.id}><span><b>{candidate.title}</b><small>{candidate.author ?? ''} · {candidate.source?.name ?? candidate.source?.key ?? ''} · {candidate.languageClassification ?? '—'} · {candidate.languageScore ?? '—'} · {candidate.status}</small><small>{candidate.feedUrl ?? ''}</small>{!candidate.canonicalFeedUrl && candidate.status === 'REVIEW' && <small>{fa ? 'تأیید، بررسی انسانی را ثبت می‌کند؛ واردسازی تا ثبت فید معتبر انجام نمی‌شود.' : 'Approval records the review decision; import waits for a validated RSS feed.'}</small>}{!candidate.canonicalFeedUrl && candidate.status === 'APPROVED' && <small>{fa ? 'تأیید شده؛ تا زمان اعتبارسنجی فید RSS واردسازی نمی‌شود.' : 'Approved; import remains pending until an RSS feed is validated.'}</small>}{candidate.lastError && <small>{candidate.lastError}</small>}</span><span className="admin-actions">
         <button type="button" onClick={() => void selectCandidate(candidate.id)}>{fa ? 'جزئیات' : 'Details'}</button>
-        {tab === 'review' && <><button type="button" onClick={() => { if (!window.confirm(fa ? 'این کاندیدا تایید شود؟' : 'Approve this candidate?')) return; void action(() => authenticatedRequest(`/discovery/candidates/${candidate.id}/approve`, { method: 'POST', body: '{}' })); }}>{fa ? 'تایید' : 'Approve'}</button><button type="button" onClick={() => { if (!window.confirm(fa ? 'این کاندیدا رد شود؟' : 'Reject this candidate?')) return; void action(() => authenticatedRequest(`/discovery/candidates/${candidate.id}/reject`, { method: 'POST', body: '{}' })); }}>{fa ? 'رد' : 'Reject'}</button></>}
-        {tab === 'duplicates' && <><button type="button" onClick={() => { if (!window.confirm(fa ? 'این رکورد به‌عنوان پادکست جدا ثبت شود؟' : 'Mark this as a separate podcast?')) return; void action(() => authenticatedRequest(`/discovery/duplicates/${candidate.id}/resolve`, { method: 'POST', body: '{}' })); }}>{fa ? 'جدا' : 'Mark separate'}</button><button type="button" onClick={() => { const target = window.prompt(fa ? 'شناسه پادکست مقصد' : 'Target podcast ID'); if (target && window.confirm(fa ? 'ادغام انجام شود؟' : 'Merge confirmed?')) void action(() => authenticatedRequest(`/discovery/duplicates/${candidate.id}/merge`, { method: 'POST', body: JSON.stringify({ targetPodcastId: target }) })); }}>{fa ? 'ادغام' : 'Merge'}</button></>}
+        {tab === 'review' && <><button type="button" disabled={candidateActionId === candidate.id} onClick={() => void candidateAction(candidate.id, () => authenticatedRequest(`/discovery/candidates/${candidate.id}/approve`, { method: 'POST', body: '{}' }))}>{fa ? 'تایید' : 'Approve'}</button><button type="button" disabled={candidateActionId === candidate.id} onClick={() => void candidateAction(candidate.id, () => authenticatedRequest(`/discovery/candidates/${candidate.id}/reject`, { method: 'POST', body: '{}' }))}>{fa ? 'رد' : 'Reject'}</button></>}
+        {tab === 'duplicates' && <><button type="button" disabled={candidateActionId === candidate.id} onClick={() => void candidateAction(candidate.id, () => authenticatedRequest(`/discovery/duplicates/${candidate.id}/resolve`, { method: 'POST', body: '{}' }))}>{fa ? 'جدا' : 'Mark separate'}</button><button type="button" disabled={!candidate.podcastId || candidateActionId === candidate.id} onClick={() => { setMergeCandidate(candidate); setMergeQuery(''); setSelectedMergeTarget(null); }}>{fa ? 'ادغام' : 'Merge'}</button></>}
       </span></div>)}
       {!candidates.length && !loading && <p className="admin-empty">{fa ? 'کاندیدایی یافت نشد.' : 'No candidates found.'}</p>}
       <div className="admin-row">
@@ -209,5 +322,32 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
     {tab === 'feeds' && feeds.map((feed, index) => <div className="admin-row" key={String(feed.id ?? index)}><span><b>{String(feed.url ?? '')}</b><small>{String(feed.lastHttpStatus ?? '—')} · {String(feed.lastError ?? '')}</small></span><button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/feeds/${String(feed.id)}/sync`, { method: 'POST' }))}>{fa ? 'همگام‌سازی' : 'Sync'}</button></div>)}
 
     {selected && <section className="admin-panel"><h3>{fa ? 'جزئیات کاندیدا' : 'Candidate details'}</h3><pre>{JSON.stringify(selected, null, 2)}</pre></section>}
+    {mergeCandidate && <div className="discovery-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMergeCandidate(null); }}>
+      <section className="discovery-merge-dialog" role="dialog" aria-modal="true" aria-labelledby="discovery-merge-title">
+        <h3 id="discovery-merge-title">{fa ? 'انتخاب پادکست مقصد' : 'Choose target podcast'}</h3>
+        <p>{fa ? `«${mergeCandidate.title}» با پادکست انتخاب‌شده ادغام می‌شود.` : `Merge “${mergeCandidate.title}” into the selected podcast.`}</p>
+        <input className="admin-search" value={mergeQuery} onChange={(event) => { setMergeQuery(event.target.value); setSelectedMergeTarget(null); }} placeholder={fa ? 'جستجو بر اساس عنوان یا سازنده' : 'Search by title or creator'} aria-label={fa ? 'جستجوی پادکست مقصد' : 'Search target podcasts'} />
+        {mergeLoading && <p className="admin-loading">{fa ? 'در حال جستجو…' : 'Searching…'}</p>}
+        <div className="discovery-merge-results">{mergeTargets.filter((target) => target.id !== mergeCandidate.podcastId).map((target) => <button type="button" key={target.id} className={selectedMergeTarget?.id === target.id ? 'selected' : ''} onClick={() => setSelectedMergeTarget(target)}>
+          <b>{target.title}</b><small>{target.author ?? target.slug}</small>
+        </button>)}</div>
+        {!mergeLoading && mergeQuery.trim().length >= 2 && mergeTargets.length === 0 && <p className="admin-empty">{fa ? 'پادکستی پیدا نشد.' : 'No matching podcasts found.'}</p>}
+        {selectedMergeTarget && <p className="discovery-merge-selection">{fa ? `مقصد: ${selectedMergeTarget.title} (${selectedMergeTarget.author ?? selectedMergeTarget.slug})` : `Target: ${selectedMergeTarget.title} (${selectedMergeTarget.author ?? selectedMergeTarget.slug})`}</p>}
+        <div className="admin-actions">
+          <button type="button" disabled={!selectedMergeTarget || mergeSubmitting} onClick={() => {
+            if (!selectedMergeTarget) return;
+            setMergeSubmitting(true);
+            void candidateAction(mergeCandidate.id, async () => {
+              await authenticatedRequest(`/discovery/duplicates/${mergeCandidate.id}/merge`, {
+                method: 'POST', body: JSON.stringify({ targetPodcastId: selectedMergeTarget.id })
+              });
+              setMergeCandidate(null);
+              setSelectedMergeTarget(null);
+            }).finally(() => setMergeSubmitting(false));
+          }}>{mergeSubmitting ? (fa ? 'در حال ادغام…' : 'Merging…') : (fa ? 'تأیید ادغام' : 'Confirm merge')}</button>
+          <button type="button" disabled={mergeSubmitting} onClick={() => setMergeCandidate(null)}>{fa ? 'لغو' : 'Cancel'}</button>
+        </div>
+      </section>
+    </div>}
   </section>;
 }

@@ -129,6 +129,63 @@ describe('DiscoveryService', () => {
     });
   });
 
+  it('records approval without queueing import when a validated RSS feed is missing', async () => {
+    queueAdd.mockClear();
+    const tx = {
+      discoveredPodcast: { update: vi.fn().mockResolvedValue({ id: 'candidate-1', status: 'APPROVED' }) },
+      discoveryDecision: { create: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) }
+    };
+    const prisma = {
+      discoveredPodcast: { findUnique: vi.fn().mockResolvedValue({ id: 'candidate-1', feedUrl: null, canonicalFeedUrl: null }) },
+      $transaction: vi.fn(async (callback: (db: typeof tx) => Promise<unknown>) => callback(tx))
+    };
+    const service = new DiscoveryService(prisma as never);
+
+    await expect(service.approve('actor-1', 'candidate-1')).resolves.toMatchObject({ status: 'APPROVED' });
+    expect(tx.discoveredPodcast.update).toHaveBeenCalledWith({
+      where: { id: 'candidate-1' },
+      data: { status: 'APPROVED' }
+    });
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it('searches merge targets by title, author, or slug while excluding deleted podcasts', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const service = new DiscoveryService({ podcast: { findMany } } as never);
+
+    await expect(service.searchMergeTargets('  shenoto  ')).resolves.toEqual([]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        deletedAt: null,
+        OR: [
+          { title: { contains: 'shenoto', mode: 'insensitive' } },
+          { author: { contains: 'shenoto', mode: 'insensitive' } },
+          { slug: { contains: 'shenoto', mode: 'insensitive' } }
+        ]
+      },
+      take: 20
+    }));
+    await service.searchMergeTargets('x');
+    expect(findMany).toHaveBeenCalledOnce();
+  });
+
+  it('returns lightweight progress data for polling and reports unknown runs', async () => {
+    const findUnique = vi.fn().mockResolvedValueOnce({
+      id: 'run-1', status: 'RUNNING', candidatesFound: 12, errorMessage: null
+    }).mockResolvedValueOnce(null);
+    const service = new DiscoveryService({ discoveryRun: { findUnique } } as never);
+
+    await expect(service.runProgress('run-1')).resolves.toMatchObject({
+      id: 'run-1', status: 'RUNNING', candidatesFound: 12
+    });
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: 'run-1' },
+      select: { id: true, status: true, candidatesFound: true, errorMessage: true }
+    });
+    await expect(service.runProgress('missing')).rejects.toThrow('Discovery run not found');
+  });
+
   it('rejects provider credentials in API configuration', async () => {
       const service = new DiscoveryService({} as never);
       await expect(service.createSource({

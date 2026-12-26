@@ -161,6 +161,24 @@ export class DiscoveryService implements OnModuleDestroy {
     });
   }
 
+  async searchMergeTargets(query: string) {
+    const search = query.trim().slice(0, 100);
+    if (search.length < 2) return [];
+    return this.prisma.podcast.findMany({
+      where: {
+        deletedAt: null,
+        OR: [
+          { title: { contains: search, mode: 'insensitive' } },
+          { author: { contains: search, mode: 'insensitive' } },
+          { slug: { contains: search, mode: 'insensitive' } }
+        ]
+      },
+      orderBy: { title: 'asc' },
+      take: 20,
+      select: { id: true, title: true, author: true, slug: true }
+    });
+  }
+
   async candidates(query: CandidateQueryDto) {
     const { page, pageSize } = this.pagination(query);
     const where = this.candidateWhere(query);
@@ -212,6 +230,20 @@ export class DiscoveryService implements OnModuleDestroy {
     });
   }
 
+  async runProgress(id: string) {
+    const run = await this.prisma.discoveryRun.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        candidatesFound: true,
+        errorMessage: true
+      }
+    });
+    if (!run) throw new NotFoundException('Discovery run not found');
+    return run;
+  }
+
   async runDetail(id: string) {
     const run = await this.prisma.discoveryRun.findUnique({
       where: { id },
@@ -246,8 +278,16 @@ export class DiscoveryService implements OnModuleDestroy {
       include: { source: { select: { key: true } } }
     });
     if (!candidate) throw new NotFoundException('Discovered podcast not found');
-    if (!candidate.feedUrl || !candidate.canonicalFeedUrl) throw new BadRequestException('Candidate has no validated RSS feed');
-    const updated = await this.decision(actorId, id, DiscoveryDecisionType.APPROVED, DiscoveredPodcastStatus.APPROVED, reason);
+    const hasValidatedFeed = Boolean(candidate.feedUrl && candidate.canonicalFeedUrl);
+    const updated = await this.decision(
+      actorId,
+      id,
+      DiscoveryDecisionType.APPROVED,
+      DiscoveredPodcastStatus.APPROVED,
+      reason,
+      !hasValidatedFeed
+    );
+    if (!candidate.feedUrl || !candidate.canonicalFeedUrl) return updated;
     const hash = createHash('sha256').update(candidate.canonicalFeedUrl).digest('hex').slice(0, 32);
     await this.rssQueue.add('sync-feed', {
       url: candidate.feedUrl,
@@ -268,11 +308,14 @@ export class DiscoveryService implements OnModuleDestroy {
     return this.decision(actorId, id, DiscoveryDecisionType.REJECTED, DiscoveredPodcastStatus.REJECTED, reason);
   }
 
-  private async decision(actorId: string, id: string, type: DiscoveryDecisionType, status: DiscoveredPodcastStatus, reason?: string) {
+  private async decision(actorId: string, id: string, type: DiscoveryDecisionType, status: DiscoveredPodcastStatus, reason?: string, preserveLastError = false) {
     const candidate = await this.prisma.discoveredPodcast.findUnique({ where: { id } });
     if (!candidate) throw new NotFoundException('Discovered podcast not found');
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.discoveredPodcast.update({ where: { id }, data: { status, lastError: null } });
+      const updated = await tx.discoveredPodcast.update({
+        where: { id },
+        data: { status, ...(preserveLastError ? {} : { lastError: null }) }
+      });
       await tx.discoveryDecision.create({
         data: { id: randomUUID(), candidateId: id, actorUserId: actorId, type, reason: reason ?? null }
       });

@@ -25,6 +25,7 @@ export class DiscoveryController {
 
   @Get('overview') overview() { return this.discovery.overview(); }
   @Get('sources') sources() { return this.discovery.sources(); }
+  @Get('podcasts/search') searchPodcasts(@Query('q') query = '') { return this.discovery.searchMergeTargets(query); }
   @Post('sources') createSource(@Body() body: CreateDiscoverySourceDto) { return this.discovery.createSource(body); }
   @Patch('sources/:id') updateSource(@Param('id') id: string, @Body() body: UpdateDiscoverySourceDto) { return this.discovery.updateSource(id, body); }
   @Delete('sources/:id') deleteSource(@Param('id') id: string) { return this.discovery.deleteSource(id); }
@@ -34,6 +35,7 @@ export class DiscoveryController {
   @Get('candidates/:id') candidate(@Param('id') id: string) { return this.discovery.candidate(id); }
   @Post('run') run(@Body() body: RunDiscoveryDto) { return this.discovery.runDiscovery(body.sourceId); }
   @Get('runs') runs() { return this.discovery.runs(); }
+  @Get('runs/:id/progress') runProgress(@Param('id') id: string) { return this.discovery.runProgress(id); }
   @Get('runs/:id') runDetail(@Param('id') id: string) { return this.discovery.runDetail(id); }
   @Get('review-queue') reviewQueue(@Query() query: CandidateQueryDto) { return this.discovery.reviewQueue(query); }
   @Post('candidates/:id/approve') approve(@Req() request: AuthenticatedRequest, @Param('id') id: string, @Body() body: DecisionDto) { return this.discovery.approve(request.auth.userId, id, body.reason); }
