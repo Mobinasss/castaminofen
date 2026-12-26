@@ -22,8 +22,13 @@ type Source = {
   lastSuccessAt?: string | null; lastError?: string | null;
   configuration: Record<string, unknown>;
   _count: { candidates: number; sourceRuns: number };
+  episodeStorage?: EpisodeStorage;
 };
-type SourcePerformance = { key: string; name: string; _count: { candidates: number; sourceRuns: number } };
+type EpisodeStorage = {
+  episodeCount: number; exactSizeEpisodeCount: number; durationEstimatedEpisodeCount: number;
+  unestimatedEpisodeCount: number; downloadSizeBytes: string;
+};
+type SourcePerformance = { key: string; name: string; _count: { candidates: number; sourceRuns: number }; episodeStorage: EpisodeStorage };
 type MergeTarget = { id: string; title: string; slug: string; author: string | null };
 type ActiveRun = { id: string; sourceId: string; sourceName: string; status: string; candidatesFound: number; progress: number; errorMessage?: string | null };
 
@@ -44,6 +49,19 @@ export function estimateDiscoveryProgress(status: string, candidatesFound: numbe
   const expectedCandidates = numberSetting('limit', 50, 1, 200) *
     numberSetting('maxPages', 3, 1, 10) * terms;
   return Math.min(95, Math.max(5, Math.round(5 + (Math.max(0, candidatesFound) / expectedCandidates) * 90)));
+}
+
+export function formatApproxBytes(bytes: string, locale: Locale): string {
+  const parsed = Number(bytes);
+  if (!Number.isFinite(parsed) || parsed < 0) return '—';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  let value = parsed;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  return `${new Intl.NumberFormat(locale === 'fa' ? 'fa-IR' : 'en-US', { maximumFractionDigits: 1 }).format(value)} ${units[unitIndex]}`;
 }
 
 export function buildDiscoveryQuery({
@@ -107,7 +125,17 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
         setOverview(overviewResult);
         setSourcePerformance(sourceResult);
       }
-      if (tab === 'sources') setSources(await authenticatedRequest<Source[]>('/discovery/sources'));
+      if (tab === 'sources') {
+        const [sourceResult, performanceResult] = await Promise.all([
+          authenticatedRequest<Source[]>('/discovery/sources'),
+          authenticatedRequest<SourcePerformance[]>('/discovery/analytics/sources')
+        ]);
+        const storageByKey = new Map(performanceResult.map((source) => [source.key, source.episodeStorage]));
+        setSources(sourceResult.map((source) => {
+          const episodeStorage = storageByKey.get(source.key);
+          return episodeStorage ? { ...source, episodeStorage } : source;
+        }));
+      }
       if (tab === 'candidates' || tab === 'review' || tab === 'duplicates') {
         const path = tab === 'review' ? '/discovery/review-queue' : tab === 'duplicates' ? '/discovery/duplicates' : '/discovery/candidates';
         const params = buildDiscoveryQuery({ page, pageSize, q, status, classification });
@@ -251,7 +279,8 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       </section>
       <section className="admin-panel">
         <h3>{fa ? 'عملکرد منابع' : 'Source performance'}</h3>
-        {sourcePerformance.map((source) => <div className="admin-row" key={source.key}><span><b>{source.name}</b><small>{source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source._count.sourceRuns} {fa ? 'اجرای منبع' : 'source runs'}</small></span></div>)}
+        <p className="admin-empty">{fa ? 'آمار فقط اپیزودهای منتشرشده و دارای فایل صوتی در پادکست‌های متصل به هر منبع را می‌شمارد. اندازهٔ فید در صورت وجود استفاده می‌شود؛ برای فایل‌های بدون اندازه، تخمین بر پایهٔ ۱۲۸ kbps است.' : 'Counts include published episodes with audio in podcasts linked to each provider. RSS-reported sizes are used when available; missing sizes are estimated from duration at 128 kbps.'}</p>
+        {sourcePerformance.map((source) => <div className="admin-row" key={source.key}><span><b>{source.name}</b><small>{source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source._count.sourceRuns} {fa ? 'اجرای منبع' : 'source runs'}</small><small>{source.episodeStorage.episodeCount.toLocaleString(fa ? 'fa-IR' : 'en-US')} {fa ? 'اپیزود دارای فایل صوتی' : 'episodes with audio'} · ~{formatApproxBytes(source.episodeStorage.downloadSizeBytes, locale)} {fa ? 'برای دانلود' : 'download size'}</small><small>{fa ? `حجم گزارش‌شده از فید: ${source.episodeStorage.exactSizeEpisodeCount} · تخمین با مدت‌زمان و ۱۲۸ kbps: ${source.episodeStorage.durationEstimatedEpisodeCount} · بدون دادهٔ حجم: ${source.episodeStorage.unestimatedEpisodeCount}` : `RSS-reported sizes: ${source.episodeStorage.exactSizeEpisodeCount} · estimated at 128 kbps: ${source.episodeStorage.durationEstimatedEpisodeCount} · no size data: ${source.episodeStorage.unestimatedEpisodeCount}`}</small></span></div>)}
         {!sourcePerformance.length && <p className="admin-empty">{fa ? 'منبعی ثبت نشده است.' : 'No source performance data.'}</p>}
       </section>
     </>}
@@ -263,7 +292,9 @@ export function PersianPodcastDiscoveryCenter({ locale }: { locale: Locale }) {
       </form>
       <p className="admin-empty">{fa
         ? 'شنوتو و دات‌کست از صفحات عمومی کاتالوگ و کانال‌ها/پادکست‌ها کاندیدا استخراج می‌کنند. لینک RSS/Atom فقط پس از اعتبارسنجی وارد همگام‌سازی می‌شود؛ موارد بدون فید معتبر در صف بررسی دستی باقی می‌مانند. برای افزودن صفحات مشخص یا تنظیم الگوی جستجوی مستند، پیکربندی JSON منبع را ویرایش کنید.'
-        : 'Shenoto and Dotcast discover candidates from public catalog and show pages. RSS/Atom links enter synchronization only after validation; listings without a valid feed remain in manual review. Configure explicit page URLs or a documented search template in the source JSON.'}</p>      {sources.map((source) => <div className="admin-row" key={source.id}><span><b>{source.name}</b><small>{source.providerType} · {source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source.enabled ? (fa ? 'فعال' : 'Enabled') : (fa ? 'غیرفعال' : 'Disabled')}</small>{source.lastError && <small>{source.lastError}</small>}</span><span className="admin-actions">
+        : 'Shenoto and Dotcast discover candidates from public catalog and show pages. RSS/Atom links enter synchronization only after validation; listings without a valid feed remain in manual review. Configure explicit page URLs or a documented search template in the source JSON.'}</p>
+      <p className="admin-empty">{fa ? 'حجم دانلود تقریبی برای اپیزودهای منتشرشده و دارای صوت محاسبه می‌شود؛ فید در صورت وجود اندازهٔ گزارش‌شده دارد و برای اپیزودهای فاقد آن، نرخ ۱۲۸ kbps فرض شده است.' : 'Download totals cover published episodes with audio. RSS-reported file sizes are used when present; otherwise duration is estimated at 128 kbps.'}</p>
+      {sources.map((source) => <div className="admin-row" key={source.id}><span><b>{source.name}</b><small>{source.providerType} · {source._count.candidates} {fa ? 'کاندیدا' : 'candidates'} · {source.enabled ? (fa ? 'فعال' : 'Enabled') : (fa ? 'غیرفعال' : 'Disabled')}</small>{source.episodeStorage && <><small>{source.episodeStorage.episodeCount.toLocaleString(fa ? 'fa-IR' : 'en-US')} {fa ? 'اپیزود صوتی' : 'audio episodes'} · ~{formatApproxBytes(source.episodeStorage.downloadSizeBytes, locale)}</small><small>{fa ? `حجم گزارش‌شده: ${source.episodeStorage.exactSizeEpisodeCount} · تخمین ۱۲۸ kbps: ${source.episodeStorage.durationEstimatedEpisodeCount} · نامشخص: ${source.episodeStorage.unestimatedEpisodeCount}` : `RSS-reported: ${source.episodeStorage.exactSizeEpisodeCount} · estimated at 128 kbps: ${source.episodeStorage.durationEstimatedEpisodeCount} · unknown: ${source.episodeStorage.unestimatedEpisodeCount}`}</small></>}{source.lastError && <small>{source.lastError}</small>}</span><span className="admin-actions">
         <button type="button" disabled={activeRun?.status === 'QUEUED' || activeRun?.status === 'RUNNING'} onClick={() => void runSource(source)}>{fa ? 'اجرای اکنون' : 'Run now'}</button>
         <button type="button" onClick={() => void action(() => authenticatedRequest(`/discovery/sources/${source.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !source.enabled }) }))}>{source.enabled ? (fa ? 'غیرفعال‌سازی' : 'Disable') : (fa ? 'فعال‌سازی' : 'Enable')}</button>
         <button type="button" onClick={() => {

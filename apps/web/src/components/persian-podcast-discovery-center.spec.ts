@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { buildDiscoveryQuery, estimateDiscoveryProgress, PersianPodcastDiscoveryCenter } from './persian-podcast-discovery-center';
+import { buildDiscoveryQuery, estimateDiscoveryProgress, formatApproxBytes, PersianPodcastDiscoveryCenter } from './persian-podcast-discovery-center';
 
 describe('PersianPodcastDiscoveryCenter', () => {
   it('renders the Persian RTL discovery center shell', () => {
@@ -41,5 +41,11 @@ describe('PersianPodcastDiscoveryCenter', () => {
     expect(estimateDiscoveryProgress('RUNNING', 10, source)).toBe(50);
     expect(estimateDiscoveryProgress('RUNNING', 100, source)).toBe(95);
     expect(estimateDiscoveryProgress('SUCCEEDED', 0, source)).toBe(100);
+  });
+
+  it('formats provider download estimates in readable binary units', () => {
+    expect(formatApproxBytes('0', 'en')).toBe('0 B');
+    expect(formatApproxBytes('1234567890', 'en')).toBe('1.1 GiB');
+    expect(formatApproxBytes('-1', 'en')).toBe('—');
   });
 });

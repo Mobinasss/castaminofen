@@ -27,6 +27,17 @@ interface FeedQueueJob {
   candidateId?: string | undefined;
 }
 
+export interface ProviderEpisodeStorage {
+  provider: string;
+  episodeCount: number;
+  exactSizeEpisodeCount: number;
+  durationEstimatedEpisodeCount: number;
+  unestimatedEpisodeCount: number;
+  knownSizeBytes: string;
+  estimatedSizeBytes: string;
+  downloadSizeBytes: string;
+}
+
 @Injectable()
 export class DiscoveryService implements OnModuleDestroy {
   private readonly connection: IORedis;
@@ -414,17 +425,57 @@ export class DiscoveryService implements OnModuleDestroy {
           update: { podcastId: dto.targetPodcastId, externalUrl: identity.externalUrl, feedUrl: identity.feedUrl }
         });
       }
-      const sourceEpisodes = await tx.episode.findMany({ where: { podcastId: sourcePodcastId }, select: { id: true, guid: true } });
-      for (const episode of sourceEpisodes) {
-        const targetEpisode = await tx.episode.findFirst({ where: { podcastId: dto.targetPodcastId, guid: episode.guid }, select: { id: true } });
-        if (!targetEpisode) await tx.episode.update({ where: { id: episode.id }, data: { podcastId: dto.targetPodcastId } });
-      }
       const [sourceFeeds, targetFeeds, sourceCategories, sourceTags] = await Promise.all([
-        tx.podcastFeed.findMany({ where: { podcastId: sourcePodcastId }, select: { id: true, canonicalUrl: true } }),
-        tx.podcastFeed.findMany({ where: { podcastId: dto.targetPodcastId }, select: { canonicalUrl: true } }),
+        tx.podcastFeed.findMany({
+          where: { podcastId: sourcePodcastId },
+          select: { id: true, canonicalUrl: true, lastSuccessAt: true, createdAt: true }
+        }),
+        tx.podcastFeed.findMany({
+          where: { podcastId: dto.targetPodcastId },
+          select: { canonicalUrl: true, lastSuccessAt: true, createdAt: true }
+        }),
         tx.podcastCategory.findMany({ where: { podcastId: sourcePodcastId }, select: { categoryId: true } }),
         tx.podcastTag.findMany({ where: { podcastId: sourcePodcastId }, select: { tagId: true } })
       ]);
+      const feedFreshness = (feeds: Array<{ lastSuccessAt: Date | null; createdAt: Date }>) => {
+        const successfulSyncs = feeds.flatMap((feed) => feed.lastSuccessAt ? [feed.lastSuccessAt.getTime()] : []);
+        const timestamps = successfulSyncs.length
+          ? successfulSyncs
+          : feeds.map((feed) => feed.createdAt?.getTime() ?? 0);
+        return Math.max(0, ...timestamps);
+      };
+      const preferSourceFeed = feedFreshness(sourceFeeds) > feedFreshness(targetFeeds);
+      const sourceEpisodes = await tx.episode.findMany({
+        where: { podcastId: sourcePodcastId },
+        select: {
+          id: true, guid: true, title: true, description: true, audioUrl: true, audioMimeType: true,
+          audioFileSize: true, durationSeconds: true, imageUrl: true, publishedAt: true, sourceUpdatedAt: true
+        }
+      });
+      for (const episode of sourceEpisodes) {
+        const targetEpisode = await tx.episode.findFirst({
+          where: { podcastId: dto.targetPodcastId, guid: episode.guid },
+          select: { id: true }
+        });
+        if (!targetEpisode) {
+          await tx.episode.update({ where: { id: episode.id }, data: { podcastId: dto.targetPodcastId } });
+        } else if (preferSourceFeed) {
+          await tx.episode.update({
+            where: { id: targetEpisode.id },
+            data: {
+              title: episode.title,
+              ...(episode.description !== null ? { description: episode.description } : {}),
+              ...(episode.audioUrl !== null ? { audioUrl: episode.audioUrl } : {}),
+              ...(episode.audioMimeType !== null ? { audioMimeType: episode.audioMimeType } : {}),
+              ...(episode.audioFileSize !== null ? { audioFileSize: episode.audioFileSize } : {}),
+              ...(episode.durationSeconds !== null ? { durationSeconds: episode.durationSeconds } : {}),
+              ...(episode.imageUrl !== null ? { imageUrl: episode.imageUrl } : {}),
+              ...(episode.publishedAt !== null ? { publishedAt: episode.publishedAt } : {}),
+              ...(episode.sourceUpdatedAt !== null ? { sourceUpdatedAt: episode.sourceUpdatedAt } : {})
+            }
+          });
+        }
+      }
       const targetFeedUrls = new Set(targetFeeds.map((feed) => feed.canonicalUrl));
       for (const feed of sourceFeeds) {
         if (!targetFeedUrls.has(feed.canonicalUrl)) {
@@ -484,13 +535,60 @@ export class DiscoveryService implements OnModuleDestroy {
   }
 
   async sourceAnalytics() {
-    return this.prisma.discoverySource.findMany({
-      orderBy: { key: 'asc' },
-      select: {
-        id: true, key: true, name: true, providerType: true, enabled: true,
-        _count: { select: { candidates: true, sourceRuns: true } }
+    const [sources, storage] = await Promise.all([
+      this.prisma.discoverySource.findMany({
+        orderBy: { key: 'asc' },
+        select: {
+          id: true, key: true, name: true, providerType: true, enabled: true,
+          _count: { select: { candidates: true, sourceRuns: true } }
+        }
+      }),
+      this.prisma.$queryRaw<ProviderEpisodeStorage[]>`
+        WITH provider_podcasts AS (
+          SELECT DISTINCT source_identity.provider, source_identity."podcastId"
+          FROM podcast_source_identities AS source_identity
+          JOIN podcasts AS podcast ON podcast.id = source_identity."podcastId"
+          WHERE podcast."deletedAt" IS NULL
+        ),
+        provider_episodes AS (
+          SELECT provider_podcasts.provider, episode.id, episode."audioFileSize", episode."durationSeconds"
+          FROM provider_podcasts
+          JOIN episodes AS episode ON episode."podcastId" = provider_podcasts."podcastId"
+          WHERE episode.status = 'PUBLISHED' AND episode."audioUrl" IS NOT NULL
+        )
+        SELECT
+          provider,
+          COUNT(*)::int AS "episodeCount",
+          COUNT("audioFileSize")::int AS "exactSizeEpisodeCount",
+          COUNT(*) FILTER (WHERE "audioFileSize" IS NULL AND "durationSeconds" IS NOT NULL)::int AS "durationEstimatedEpisodeCount",
+          COUNT(*) FILTER (WHERE "audioFileSize" IS NULL AND "durationSeconds" IS NULL)::int AS "unestimatedEpisodeCount",
+          COALESCE(SUM("audioFileSize"), 0)::text AS "knownSizeBytes",
+          COALESCE(SUM(
+            CASE WHEN "audioFileSize" IS NULL AND "durationSeconds" IS NOT NULL
+              THEN "durationSeconds"::bigint * 16000 ELSE 0 END
+          ), 0)::text AS "estimatedSizeBytes",
+          (COALESCE(SUM("audioFileSize"), 0) + COALESCE(SUM(
+            CASE WHEN "audioFileSize" IS NULL AND "durationSeconds" IS NOT NULL
+              THEN "durationSeconds"::bigint * 16000 ELSE 0 END
+          ), 0))::text AS "downloadSizeBytes"
+        FROM provider_episodes
+        GROUP BY provider
+      `
+    ]);
+    const storageByProvider = new Map(storage.map((stats) => [stats.provider, stats]));
+    return sources.map((source) => ({
+      ...source,
+      episodeStorage: storageByProvider.get(source.key) ?? {
+        provider: source.key,
+        episodeCount: 0,
+        exactSizeEpisodeCount: 0,
+        durationEstimatedEpisodeCount: 0,
+        unestimatedEpisodeCount: 0,
+        knownSizeBytes: '0',
+        estimatedSizeBytes: '0',
+        downloadSizeBytes: '0'
       }
-    });
+    }));
   }
 
   async discoveryAnalytics() {

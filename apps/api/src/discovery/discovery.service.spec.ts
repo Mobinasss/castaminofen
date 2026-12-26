@@ -129,6 +129,49 @@ describe('DiscoveryService', () => {
     });
   });
 
+  it('adds provider episode counts and download-size estimates to source analytics', async () => {
+    const prisma = {
+      discoverySource: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'source-1', key: 'apple-podcasts', name: 'Apple Podcasts', _count: { candidates: 3, sourceRuns: 2 } },
+          { id: 'source-2', key: 'dotcast', name: 'Dotcast', _count: { candidates: 1, sourceRuns: 1 } }
+        ])
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{
+        provider: 'apple-podcasts',
+        episodeCount: 12,
+        exactSizeEpisodeCount: 8,
+        durationEstimatedEpisodeCount: 3,
+        unestimatedEpisodeCount: 1,
+        knownSizeBytes: '800000000',
+        estimatedSizeBytes: '48000000',
+        downloadSizeBytes: '848000000'
+      }])
+    };
+    const service = new DiscoveryService(prisma as never);
+
+    await expect(service.sourceAnalytics()).resolves.toEqual([
+      expect.objectContaining({
+        key: 'apple-podcasts',
+        episodeStorage: expect.objectContaining({
+          episodeCount: 12,
+          exactSizeEpisodeCount: 8,
+          durationEstimatedEpisodeCount: 3,
+          unestimatedEpisodeCount: 1,
+          downloadSizeBytes: '848000000'
+        })
+      }),
+      expect.objectContaining({
+        key: 'dotcast',
+        episodeStorage: expect.objectContaining({
+          episodeCount: 0,
+          downloadSizeBytes: '0'
+        })
+      })
+    ]);
+    expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+  });
+
   it('records approval without queueing import when a validated RSS feed is missing', async () => {
     queueAdd.mockClear();
     const tx = {
@@ -257,6 +300,64 @@ describe('DiscoveryService', () => {
         data: { podcastId: 'target-podcast' }
       });
       expect(tx.podcast.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the episode data from the most recently successful source feed when duplicate episodes conflict', async () => {
+      const olderFeedDate = new Date('2026-01-01T00:00:00Z');
+      const newerFeedDate = new Date('2026-02-01T00:00:00Z');
+      const tx = {
+        podcastSourceIdentity: { findMany: vi.fn().mockResolvedValue([]), upsert: vi.fn() },
+        podcastFeed: {
+          findMany: vi.fn()
+            .mockResolvedValueOnce([{
+              id: 'source-feed', canonicalUrl: 'https://source.example/feed.xml',
+              lastSuccessAt: newerFeedDate, lastFetchedAt: newerFeedDate, createdAt: olderFeedDate
+            }])
+            .mockResolvedValueOnce([{
+              canonicalUrl: 'https://target.example/feed.xml',
+              lastSuccessAt: olderFeedDate, lastFetchedAt: olderFeedDate, createdAt: olderFeedDate
+            }]),
+          update: vi.fn().mockResolvedValue({})
+        },
+        episode: {
+          findMany: vi.fn().mockResolvedValue([{
+            id: 'source-episode', guid: 'same-guid', title: 'Updated episode',
+            description: 'Latest description', audioUrl: 'https://source.example/latest.mp3',
+            audioMimeType: 'audio/mpeg', audioFileSize: BigInt(42_000_000), durationSeconds: 2400,
+            imageUrl: null, publishedAt: null, sourceUpdatedAt: newerFeedDate
+          }]),
+          findFirst: vi.fn().mockResolvedValue({ id: 'target-episode' }),
+          update: vi.fn().mockResolvedValue({}),
+          count: vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1)
+        },
+        podcastCategory: { findMany: vi.fn().mockResolvedValue([]), createMany: vi.fn() },
+        podcastTag: { findMany: vi.fn().mockResolvedValue([]), createMany: vi.fn() },
+        podcast: { update: vi.fn().mockResolvedValue({}) },
+        discoveredPodcast: { update: vi.fn().mockResolvedValue({}) },
+        discoveryDecision: { create: vi.fn().mockResolvedValue({}) },
+        auditLog: { create: vi.fn().mockResolvedValue({}) }
+      };
+      const prisma = {
+        discoveredPodcast: { findUnique: vi.fn().mockResolvedValue({ podcastId: 'source-podcast' }) },
+        podcast: { findUnique: vi.fn().mockResolvedValue({ id: 'target-podcast' }) },
+        $transaction: vi.fn(async (callback: (db: typeof tx) => Promise<unknown>) => callback(tx))
+      };
+      const service = new DiscoveryService(prisma as never);
+
+      await service.merge('actor-1', 'candidate-1', { targetPodcastId: 'target-podcast' });
+
+      expect(tx.episode.update).toHaveBeenCalledWith({
+        where: { id: 'target-episode' },
+        data: {
+          title: 'Updated episode',
+          description: 'Latest description',
+          audioUrl: 'https://source.example/latest.mp3',
+          audioMimeType: 'audio/mpeg',
+          audioFileSize: BigInt(42_000_000),
+          durationSeconds: 2400,
+          sourceUpdatedAt: newerFeedDate
+        }
+      });
     });
 
     it('queues approved candidates into the existing RSS importer with candidate provenance', async () => {
